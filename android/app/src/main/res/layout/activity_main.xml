@@ -29,21 +29,88 @@
             android:textColor="#94a3b8"
             android:textSize="13sp" />
 
+        <Button
+            android:id="@+id/permBtn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="🔓 منح صلاحية الوصول لكل الملفات" />
+
+        <TextView
+            android:id="@+id/permHint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="في الشاشة التالية فعّل مفتاح «السماح بالوصول لإدارة كل الملفات» ثم ارجع للتطبيق. مطلوبة مرة واحدة فقط."
+            android:textColor="#fbbf24"
+            android:textSize="12sp" />
+
         <TextView
             android:id="@+id/folderLabel"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="لم يتم اختيار مجلد"
+            android:layout_marginTop="10dp"
+            android:text="المسار الحالي: ..."
             android:textColor="#4ade80"
             android:textStyle="bold" />
 
-        <Button
-            android:id="@+id/pickBtn"
+        <TextView
+            android:id="@+id/selectedLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="المجلدات المحددة للمعالجة: 0"
+            android:textColor="#e2e8f0"
+            android:textStyle="bold" />
+
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="📂 اختيار مجلد" />
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/selectAllBtn"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="✔ اختيار الكل" />
+
+            <Button
+                android:id="@+id/clearSelBtn"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="✖ إلغاء التحديد" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/upBtn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="⬆️ رجوع للمجلد الأعلى" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="المجلدات هنا: اضغط اسم المجلد للدخول إليه، وعلّم صندوقه لاختياره للمعالجة:"
+            android:textColor="#94a3b8"
+            android:textSize="13sp" />
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="220dp"
+            android:layout_marginTop="4dp"
+            android:background="#020617"
+            android:padding="6dp">
+
+            <LinearLayout
+                android:id="@+id/folderList"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </ScrollView>
 
         <TextView
             android:layout_width="wrap_content"
@@ -88,7 +155,7 @@
             android:id="@+id/dedupBtn"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="🗑 حذف الملفات المكررة" />
+            android:text="🗑 حذف الملفات المكررة (عبر كل المجلدات المحددة)" />
 
         <Button
             android:id="@+id/emptyBtn"

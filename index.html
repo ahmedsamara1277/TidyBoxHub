@@ -19,6 +19,10 @@
   }
   .container { max-width: 1050px; margin: 0 auto; }
   h1 { font-size: 1.35rem; color: var(--accent); margin: 0 0 2px; }
+  .header-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+  #dlGroup { flex-shrink: 0; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  #dlGroup button { background: var(--panel); color: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; cursor: pointer; font-size: .85rem; font-family: inherit; }
+  #dlGroup button:hover { color: var(--text); border-color: var(--accent); }
   .subtitle { color: var(--muted); font-size: .88rem; margin-bottom: 14px; }
   .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
   .tabs button {
@@ -71,12 +75,31 @@
   .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .75rem; }
   .badge.ok { background: #14532d; color: var(--ok); }
   .badge.err { background: #7f1d1d; color: var(--err); }
-  @media (max-width: 720px) { .editor-grid { grid-template-columns: 1fr; } }
+  @media (max-width: 720px) {
+    .editor-grid { grid-template-columns: 1fr; }
+    body { padding: 10px; }
+    h1 { font-size: 1.05rem; }
+    .header-row { flex-direction: column; align-items: stretch; }
+    #dlGroup { justify-content: flex-start; }
+    #dlGroup button { flex: 1; padding: 9px 8px; }
+    .tabs button { padding: 9px 10px; font-size: .84rem; }
+    .panel { padding: 12px; }
+    #log { height: 180px; font-size: .75rem; }
+    .actions-row button { width: 100%; }
+    button { padding: 11px 14px; }
+  }
 </style>
 </head>
 <body>
 <div class="container">
-  <h1>🧰 TidyBoxHub — منظومة إدارة وهندسة الملفات الذكية</h1>
+  <div class="header-row">
+    <h1>🧰 TidyBoxHub — منظومة إدارة وهندسة الملفات الذكية</h1>
+    <span id="dlGroup">
+      <button data-dl="mac" title="تنزيل التطبيق مع تعليمات التشغيل على macOS">🍎 نسخة ماك</button>
+      <button data-dl="win" title="تنزيل التطبيق مع تعليمات التشغيل على Windows">🪟 نسخة ويندوز</button>
+      <button data-dl="linux" title="تنزيل التطبيق مع تعليمات التشغيل على Linux">🐧 نسخة لينكس</button>
+    </span>
+  </div>
   <div class="subtitle">
     تعمل الأداة داخل متصفحك: تُقرأ الملفات وتُعالج <b>محليًا على جهازك مباشرة</b> — لا يُرفع أي ملف إلى أي خادم.
     يتطلب Chrome أو Edge حديثًا. تبويب PDF يتطلب اتصالًا بالإنترنت لتحميل مكتبات المعالجة.
@@ -194,6 +217,11 @@
         <button class="primary" data-pick="pdf">📂 اختيار مجلد</button>
         <span class="folder-name" id="folder-pdf">لم يتم اختيار مجلد</span>
       </div>
+      <div class="folder-row" id="pdfMobileRow" style="display:none">
+        <button class="primary" id="pdfPickFiles">📱 اختيار ملفات PDF (يعمل على الجوال)</button>
+        <span class="folder-name" id="folder-pdf-files">لم يتم اختيار ملفات</span>
+      </div>
+      <input type="file" id="pdfFilesInput" accept="application/pdf,.pdf" multiple hidden>
       <div class="options-row">
         <label class="chk"><input type="checkbox" id="pdfRecursive" checked> تضمين المجلدات الفرعية</label>
         <label class="chk"><input type="checkbox" id="pdfAutoEmpty" checked> حذف المجلدات الفارغة بعد المعالجة</label>
@@ -201,6 +229,10 @@
       <div class="actions-row" style="margin-top:10px">
         <button class="primary" id="pdfMerge">🔗 دمج ملفات كل مجلد فرعي في PDF مجمع</button>
         <button class="primary" id="pdfExtract">📝 استخراج النصوص إلى TXT</button>
+      </div>
+      <div class="actions-row" id="pdfMobileActions" style="display:none;margin-top:10px">
+        <button class="primary" id="pdfMergeMobile">🔗 دمج الملفات المختارة وتنزيلها</button>
+        <button class="primary" id="pdfExtractMobile">📝 استخراج النصوص وتنزيلها</button>
       </div>
     </div>
   </section>
@@ -323,7 +355,7 @@ async function moveWithCollision(fileHandle, name, destDir) {
 document.querySelectorAll("[data-pick]").forEach((btn) => {
   btn.onclick = async () => {
     if (!window.showDirectoryPicker) {
-      log("[!] متصفحك لا يدعم الوصول إلى المجلدات. استخدم Chrome أو Edge حديثًا.", "lg-err");
+      log("[!] متصفحك لا يدعم الوصول إلى المجلدات. على الجوال لا يسمح النظام للمواقع بنقل ملفات الجهاز — للتنظيم استخدم كمبيوتر مع Chrome أو Edge، أو استخدم تبويب PDF أدناه لاختيار ملفات مباشرة.", "lg-err");
       return;
     }
     try {
@@ -347,6 +379,37 @@ function checkRoot(key) {
   if (!S[key].dirHandle) { log("[-] اختر مجلدًا أولًا.", "lg-err"); return null; }
   return S[key].dirHandle;
 }
+
+const DL_STEPS = {
+  mac: [
+    "1) ثبّت Python من موقع python.org (أو من المتجر)، فهو يأتي مع واجهة التطبيق مدمجة.",
+    "2) ضع الملف الذي نزّلته في مجلد مثل سطح المكتب أو التنزيلات.",
+    "3) افتح Terminal واكتب: python3 Mac_Files_Org.py"
+  ],
+  win: [
+    "1) ثبّت Python من موقع python.org، وتأكد من تأشير خيار tcl/tk أثناء التثبيت.",
+    "2) ضع الملف الذي نزّلته في مجلد مثل سطح المكتب أو التنزيلات.",
+    "3) شغّل الملف بالنقر المزدوج عليه، أو من cmd بأمر: py Mac_Files_Org.py"
+  ],
+  linux: [
+    "1) ثبّت المتطلبات بالأمر: sudo apt install python3 python3-tk",
+    "2) ضع الملف الذي نزّلته في مجلد منزلك.",
+    "3) شغّل التطبيق بأمر: python3 Mac_Files_Org.py"
+  ]
+};
+document.querySelectorAll("[data-dl]").forEach((btn) => {
+  btn.onclick = () => {
+    const os = btn.dataset.dl;
+    const a = document.createElement("a");
+    a.href = "Mac_Files_Org.py";
+    a.download = "Mac_Files_Org.py";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    log(`[+] بدأ تنزيل التطبيق (${os === "mac" ? "macOS" : os === "win" ? "Windows" : "Linux"}). خطوات التشغيل:`, "lg-info");
+    DL_STEPS[os].forEach((s) => log("[i] " + s, "lg-dim"));
+  };
+});
 
 async function runTask(fn) {
   if (running) { log("[!] توجد عملية جارية بالفعل. انتظر انتهاءها أو اضغط إيقاف.", "lg-warn"); return; }
@@ -696,6 +759,72 @@ async function workerPdfMerge() {
 }
 
 $("pdfExtract").onclick = () => runTask(workerPdfExtract);
+
+/* --- Mobile (file-picker) mode: no folder access on phones, but PDF works on picked files --- */
+function downloadBlob(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+if (!window.showDirectoryPicker) {
+  $("pdfMobileRow").style.display = "";
+  $("pdfMobileActions").style.display = "";
+  log("[i] وضع الجوال: تبويب PDF يعمل باختيار الملفات مباشرة، أما تنظيم مجلدات الجهاز فيتطلب كمبيوتر (قيد أمني في النظام).", "lg-warn");
+}
+$("pdfPickFiles").onclick = () => $("pdfFilesInput").click();
+$("pdfFilesInput").onchange = () => {
+  const files = [...$("pdfFilesInput").files].filter((f) => f.name.toLowerCase().endsWith(".pdf"));
+  S.pdf.pickedFiles = files;
+  $("folder-pdf-files").textContent = `📄 ${files.length} ملف PDF`;
+  log(`[+] تم اختيار ${files.length} ملف PDF.`, "lg-info");
+};
+$("pdfMergeMobile").onclick = () => runTask(workerPdfMergeMobile);
+async function workerPdfMergeMobile() {
+  if (!checkPdfLibs()) return;
+  const files = S.pdf.pickedFiles || [];
+  if (files.length < 2) { log("[-] اختر ملفين PDF أو أكثر أولًا.", "lg-err"); return; }
+  const sorted = [...files].sort((a, b) => a.name.localeCompare(b.name));
+  const merged = await PDFLib.PDFDocument.create();
+  for (const f of sorted) {
+    if (stopFlag) return log("[⏹] تم إيقاف العملية.", "lg-warn");
+    try {
+      const doc = await PDFLib.PDFDocument.load(await f.arrayBuffer());
+      (await merged.copyPages(doc, doc.getPageIndices())).forEach((pg) => merged.addPage(pg));
+      log(`[+] تم ضم: ${f.name}`, "lg-dim");
+    } catch (e) { log(`[!] خطأ في ضم ${f.name}: ${e.message}`, "lg-err"); }
+  }
+  const outBytes = await merged.save();
+  downloadBlob(new Blob([outBytes], { type: "application/pdf" }), "ملف_مجمع.pdf");
+  log(`[🎉] تم دمج ${sorted.length} ملفات وبدأ تنزيل النتيجة: ملف_مجمع.pdf`, "lg-ok");
+}
+$("pdfExtractMobile").onclick = () => runTask(workerPdfExtractMobile);
+async function workerPdfExtractMobile() {
+  if (!checkPdfLibs()) return;
+  const files = S.pdf.pickedFiles || [];
+  if (!files.length) { log("[-] اختر ملفات PDF أولًا.", "lg-err"); return; }
+  const out = [];
+  let n = 0;
+  for (const f of files) {
+    if (stopFlag) return log("[⏹] تم إيقاف العملية.", "lg-warn");
+    try {
+      const pdf = await pdfjsLib.getDocument({ data: await f.arrayBuffer() }).promise;
+      const pages = [];
+      for (let p = 1; p <= pdf.numPages; p++) {
+        const page = await pdf.getPage(p);
+        const tc = await page.getTextContent();
+        pages.push(tc.items.map((i) => i.str).join(" "));
+      }
+      out.push(`===== ${f.name} =====\n` + pages.join("\n"));
+      n++;
+      if (n % 5 === 0) log(`[…] تم استخراج ${n} ملف حتى الآن`, "lg-dim");
+    } catch (e) { log(`[!] تعذر استخراج ${f.name}: ${e.message}`, "lg-err"); }
+  }
+  downloadBlob(new Blob([out.join("\n\n")], { type: "text/plain;charset=utf-8" }), "النصوص_المستخرجة.txt");
+  log(`[✓] اكتمل استخراج النصوص من ${n} ملف وبدأ تنزيلها في ملف TXT واحد.`, "lg-ok");
+}
 async function workerPdfExtract() {
   if (!checkPdfLibs()) return;
   const root = checkRoot("pdf");

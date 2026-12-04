@@ -19,6 +19,9 @@
   }
   .container { max-width: 1050px; margin: 0 auto; }
   h1 { font-size: 1.35rem; color: var(--accent); margin: 0 0 2px; }
+  .header-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+  #fsBtn { flex-shrink: 0; background: var(--panel); color: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; cursor: pointer; font-size: .85rem; font-family: inherit; }
+  #fsBtn:hover { color: var(--text); border-color: var(--accent); }
   .subtitle { color: var(--muted); font-size: .88rem; margin-bottom: 14px; }
   .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
   .tabs button {
@@ -76,7 +79,10 @@
 </head>
 <body>
 <div class="container">
-  <h1>🧰 TidyBoxHub — منظومة إدارة وهندسة الملفات الذكية</h1>
+  <div class="header-row">
+    <h1>🧰 TidyBoxHub — منظومة إدارة وهندسة الملفات الذكية</h1>
+    <button id="fsBtn" title="تكبير التطبيق لملء الشاشة أو إعادته لحجمه الطبيعي">⛶ تكبير التطبيق</button>
+  </div>
   <div class="subtitle">
     تعمل الأداة داخل متصفحك: تُقرأ الملفات وتُعالج <b>محليًا على جهازك مباشرة</b> — لا يُرفع أي ملف إلى أي خادم.
     يتطلب Chrome أو Edge حديثًا. تبويب PDF يتطلب اتصالًا بالإنترنت لتحميل مكتبات المعالجة.
@@ -341,6 +347,19 @@ function checkRoot(key) {
   if (!S[key].dirHandle) { log("[-] اختر مجلدًا أولًا.", "lg-err"); return null; }
   return S[key].dirHandle;
 }
+
+const fsBtn = $("fsBtn");
+fsBtn.onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch (e) {
+    log("[!] متصفحك رفض الدخول إلى وضع ملء الشاشة. جرّب الضغط على المفتاح F11 بدلًا من ذلك.", "lg-warn");
+  }
+};
+document.addEventListener("fullscreenchange", () => {
+  fsBtn.textContent = document.fullscreenElement ? "⛶ تصغير التطبيق" : "⛶ تكبير التطبيق";
+});
 
 async function runTask(fn) {
   if (running) { log("[!] توجد عملية جارية بالفعل. انتظر انتهاءها أو اضغط إيقاف.", "lg-warn"); return; }

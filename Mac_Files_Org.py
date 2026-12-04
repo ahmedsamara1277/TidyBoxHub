@@ -61,8 +61,8 @@ class DataEngineeringApp(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("منظومة إدارة وهندسة الملفات الذكية - Data Engineering Hub")
-        self.geometry("1000x780")
-        self.minsize(860, 650)
+        self.geometry("1000x720")
+        self.minsize(860, 600)
 
         self.style = ttk.Style()
         self.style.theme_use("clam")
@@ -72,8 +72,8 @@ class DataEngineeringApp(tk.Tk):
         self.worker_busy = threading.Lock()
 
         self.create_header()
-        self.create_tabs()
         self.create_console()
+        self.create_tabs()
 
     # ---------------------------------------------------------------------
     # الشريط العلوي + أزرار التحكم العامة (إيقاف / بدء عملية جديدة)
@@ -164,9 +164,9 @@ class DataEngineeringApp(tk.Tk):
 
     def create_console(self):
         console_frame = ttk.LabelFrame(self, text="سجل العمليات المباشر (Console Log)", padding=5)
-        console_frame.pack(fill=tk.BOTH, expand=False, padx=10, pady=10)
+        console_frame.pack(side=tk.BOTTOM, fill=tk.X, expand=False, padx=10, pady=10)
 
-        self.log_area = scrolledtext.ScrolledText(console_frame, height=8, font=("Courier", 10), state='disabled')
+        self.log_area = scrolledtext.ScrolledText(console_frame, height=6, font=("Courier", 10), state='disabled')
         self.log_area.pack(fill=tk.BOTH, expand=True)
 
     def log(self, text):
@@ -991,6 +991,14 @@ class DataEngineeringApp(tk.Tk):
                 return
             self.log(f"[+] بدء الفرز في: {target_dir}")
 
+            try:
+                with os.scandir(target_dir):
+                    pass
+            except OSError as e:
+                self.log(f"[!] لا يمكن قراءة المجلد {target_dir}: {e}")
+                self.log("    على macOS: امنح التطبيق صلاحية الوصول من System Settings > Privacy & Security > Files and Folders (أو Full Disk Access)، ثم أعد المحاولة.")
+                continue
+
             if recursive:
                 file_entries = list(self.iter_files([target_dir], recursive=True))
             else:
@@ -1001,6 +1009,10 @@ class DataEngineeringApp(tk.Tk):
                     self.log(f"[!] تعذر فتح {target_dir}: {e}")
                     continue
 
+            if not file_entries:
+                self.log(f"[!] لم يتم العثور على أي ملفات في: {target_dir} (تحقق من الصلاحيات أو من خيار تضمين المجلدات الفرعية)")
+                continue
+
             dest_dirs = {}
 
             def ensure_dest(name):
@@ -1010,7 +1022,12 @@ class DataEngineeringApp(tk.Tk):
                     dest_dirs[name] = d
                 return dest_dirs[name]
 
-            other_dir = ensure_dest("Other_Files") if move_unmatched else None
+            other_dir = None
+            if move_unmatched:
+                try:
+                    other_dir = ensure_dest("Other_Files")
+                except OSError as e:
+                    self.log(f"[!] تعذر إنشاء مجلد Other_Files: {e}")
             moved_count = 0
 
             for src in file_entries:
@@ -1023,13 +1040,20 @@ class DataEngineeringApp(tk.Tk):
                 matched_dest = None
                 for rtype, compiled, target_name in rules:
                     if self._rule_matches(rtype, compiled, src):
-                        matched_dest = ensure_dest(target_name)
+                        try:
+                            matched_dest = ensure_dest(target_name)
+                        except OSError as e:
+                            self.log(f"[!] تعذر إنشاء مجلد الهدف '{target_name}': {e}")
+                            matched_dest = None
                         break
 
                 if matched_dest is None:
                     if other_dir is None:
                         continue
                     matched_dest = other_dir
+
+                if matched_dest is None:
+                    continue
 
                 if parent == matched_dest:
                     continue

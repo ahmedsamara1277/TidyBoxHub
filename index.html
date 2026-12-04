@@ -476,28 +476,26 @@ $("dedupStart").onclick = () => runTask(workerDedup);
 async function workerDedup() {
   const roots = checkRoots("dedup");
   if (!roots) return;
-  for (const root of roots) {
-    if (stopFlag) return log("[⏹] تم إيقاف العملية.", "lg-warn");
-    await workerDedupOne(root);
-  }
-}
-async function workerDedupOne(root) {
   const recursive = $("dedupRecursive").checked;
-  log(`[+] بدء فحص التكرارات في: ${root.name}`);
+  log(roots.length > 1 ? `[+] فحص التكرارات عبر ${roots.length} مجلدات مضمّة معًا (كأنها مجلد واحد)` : `[+] بدء فحص التكرارات في: ${roots[0].name}`);
 
   const sizeMap = new Map();
   let count = 0;
-  for await (const f of walkFiles(root, "", recursive)) {
+  for (const root of roots) {
     if (stopFlag) return log("[⏹] تم إيقاف العملية.", "lg-warn");
-    const file = await f.handle.getFile();
-    if (file.size > 0) {
-      if (!sizeMap.has(file.size)) sizeMap.set(file.size, []);
-      sizeMap.get(file.size).push(f);
+    for await (const f of walkFiles(root, "", recursive)) {
+      if (stopFlag) return log("[⏹] تم إيقاف العملية.", "lg-warn");
+      const file = await f.handle.getFile();
+      if (file.size > 0) {
+        const tagged = { handle: f.handle, name: f.name, relPath: `${root.name}/${f.relPath}`, parent: f.parent };
+        if (!sizeMap.has(file.size)) sizeMap.set(file.size, []);
+        sizeMap.get(file.size).push(tagged);
+      }
+      count++;
+      if (count % 500 === 0) log(`[…] فحص الحجم: ${count} ملف حتى الآن`, "lg-dim");
     }
-    count++;
-    if (count % 500 === 0) log(`[…] فحص الحجم: ${count} ملف حتى الآن`, "lg-dim");
   }
-  log(`[✓] تم مسح ${count} ملف.`);
+  log(`[✓] تم مسح ${count} ملف من ${roots.length} مجلد مضمّ في قائمة واحدة.`);
   const candidates = [...sizeMap.values()].filter((g) => g.length > 1).flat();
   sizeMap.clear();
   if (!candidates.length) return log("[✓] لا توجد أي ملفات مكررة (لا يوجد ملفان بنفس الحجم).", "lg-ok");
@@ -541,8 +539,10 @@ async function workerDedupOne(root) {
   log(`[🎉] اكتملت إزالة التكرارات: تم حذف ${deleted} ملف، وتوفير ${(reclaimed / 1048576).toFixed(2)} ميغابايت.`, "lg-ok");
 
   if ($("dedupAutoEmpty").checked && !stopFlag) {
-    const removed = await removeEmptyDirs(root, null);
-    if (removed) log(`[🧹] تم حذف ${removed} مجلد فارغ.`, "lg-ok");
+    for (const root of roots) {
+      const removed = await removeEmptyDirs(root, null);
+      if (removed) log(`[🧹] تم حذف ${removed} مجلد فارغ في: ${root.name}.`, "lg-ok");
+    }
   }
 }
 

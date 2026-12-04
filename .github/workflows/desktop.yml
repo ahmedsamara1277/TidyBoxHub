@@ -1,0 +1,51 @@
+name: Build Desktop Apps
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "Mac_Files_Org.py"
+      - ".github/workflows/desktop.yml"
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            name: TidyBoxHub-Windows
+            build: pyinstaller --onefile --windowed --name TidyBoxHub Mac_Files_Org.py
+            artifact: dist/TidyBoxHub.exe
+          - os: macos-latest
+            name: TidyBoxHub-macOS
+            build: pyinstaller --windowed --name TidyBoxHub Mac_Files_Org.py
+            dmg: true
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Ensure tkinter is available (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          python3 -c "import tkinter" 2>/dev/null || brew install python-tk@3.11
+
+      - run: pip install pyinstaller
+
+      - name: Build
+        run: ${{ matrix.build }}
+
+      - name: Package macOS DMG
+        if: matrix.dmg
+        run: |
+          hdiutil create -volname TidyBoxHub -srcfolder dist/TidyBoxHub.app -ov -format UDZO TidyBoxHub-macOS.dmg
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ matrix.dmg && 'TidyBoxHub-macOS.dmg' || matrix.artifact }}

@@ -760,31 +760,44 @@ class DataEngineeringApp(tk.Tk):
         self.log(f"[✓] تم حذف {total_deleted} مجلد فارغ في المجموع.")
 
     # =========================================================================
+    # =========================================================================
     # 5. تبويب الفرز حسب قواعد مخصصة (Custom Rules Sorting)
     # =========================================================================
     def setup_rules_tab(self):
         desc = ttk.Label(
             self.tab_rules,
-            text="أنشئ قواعدك الخاصة لتنظيم الملفات وفرزها: كلمات مفتاحية في اسم الملف، أو امتدادات محددة، أو أجزاء من المسار. تُطبَّق القواعد بترتيبها من الأعلى إلى الأسفل، وأول قاعدة تطابق الملف هي التي تحدد مجلد الهدف داخل كل مجلد من المجلدات المحددة.",
+            text="أنشئ قواعد للفرز: كلمات مفتاحية في الاسم، امتدادات، أو أجزاء من المسار. تُطبَّق القواعد بالترتيب من الأعلى إلى الأسفل وأول قاعدة تطابق الملف تحدد مجلد الهدف.",
             wraplength=780
         )
-        desc.pack(anchor="ne", pady=5)
+        desc.pack(anchor="ne", pady=(5, 2))
 
         self.rules_picker = MultiFolderPicker(self.tab_rules, "المجلدات المطلوب فرزها معًا", self.log)
-        self.rules_picker.pack(fill=tk.BOTH, expand=True, pady=8)
+        self.rules_picker.pack(fill=tk.X, pady=4)
 
-        rules_frame = ttk.LabelFrame(self.tab_rules, text="قواعد الفرز (بترتيب الأولوية)", padding=8)
-        rules_frame.pack(fill=tk.BOTH, expand=True, pady=8)
+        rules_frame = ttk.LabelFrame(self.tab_rules, text="قواعد الفرز (بترتيب الأولوية)", padding=6)
+        rules_frame.pack(fill=tk.X, pady=4)
 
         columns = ("rtype", "value", "target")
-        self.rules_tree = ttk.Treeview(rules_frame, columns=columns, show="headings", height=6)
+        self.rules_tree = ttk.Treeview(rules_frame, columns=columns, show="headings", height=4)
         self.rules_tree.heading("rtype", text="نوع القاعدة")
         self.rules_tree.heading("value", text="القيم (مفصولة بفواصل)")
         self.rules_tree.heading("target", text="مجلد الهدف")
-        self.rules_tree.column("rtype", width=150, anchor="center")
-        self.rules_tree.column("value", width=320)
-        self.rules_tree.column("target", width=180)
-        self.rules_tree.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True, padx=(6, 0))
+        self.rules_tree.column("rtype", width=130, anchor="center")
+        self.rules_tree.column("value", width=300)
+        self.rules_tree.column("target", width=160)
+
+        tree_side = ttk.Frame(rules_frame)
+        tree_side.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True, padx=(6, 0))
+        self.rules_tree.pack(in_=tree_side, side=tk.TOP, fill=tk.BOTH, expand=True)
+
+        toolbar = ttk.Frame(tree_side)
+        toolbar.pack(side=tk.BOTTOM, fill=tk.X, pady=(4, 0))
+        ttk.Button(toolbar, text="⬆️", width=3, command=lambda: self._move_rule(-1)).pack(side=tk.RIGHT, padx=1)
+        ttk.Button(toolbar, text="⬇️", width=3, command=lambda: self._move_rule(1)).pack(side=tk.RIGHT, padx=1)
+        ttk.Button(toolbar, text="🧹 تفريغ الكل",
+                   command=lambda: self.rules_tree.delete(*self.rules_tree.get_children())).pack(side=tk.LEFT, padx=1)
+        ttk.Button(toolbar, text="💾 حفظ (JSON)", command=self.save_rules_json).pack(side=tk.LEFT, padx=1)
+        ttk.Button(toolbar, text="📂 استيراد (JSON)", command=self.load_rules_json).pack(side=tk.LEFT, padx=1)
 
         rule_editor = ttk.Frame(rules_frame)
         rule_editor.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 6))
@@ -796,60 +809,62 @@ class DataEngineeringApp(tk.Tk):
             textvariable=self.rule_type_var,
             state="readonly",
             values=list(RULE_TYPES)
-        ).pack(fill=tk.X, pady=(0, 6))
+        ).pack(fill=tk.X, pady=(0, 4))
 
         ttk.Label(rule_editor, text="القيم (مفصولة بفواصل):").pack(anchor="e")
         self.rule_value_var = tk.StringVar()
         ttk.Entry(rule_editor, textvariable=self.rule_value_var).pack(fill=tk.X, pady=(0, 2))
         self.rule_value_hint = ttk.Label(rule_editor, text="مثال: عقد، هوية، حكم", foreground="#555")
-        self.rule_value_hint.pack(anchor="e", pady=(0, 6))
+        self.rule_value_hint.pack(anchor="e", pady=(0, 4))
         self.rule_type_var.trace_add("write", self._update_rule_value_hint)
 
-        ttk.Label(rule_editor, text="مجلد الهدف (يمكن أن يكون متداخلًا):").pack(anchor="e")
+        ttk.Label(rule_editor, text="مجلد الهدف:").pack(anchor="e")
         self.rule_target_var = tk.StringVar()
-        ttk.Entry(rule_editor, textvariable=self.rule_target_var).pack(fill=tk.X, pady=(0, 6))
+        ttk.Entry(rule_editor, textvariable=self.rule_target_var).pack(fill=tk.X, pady=(0, 4))
 
-        ttk.Button(rule_editor, text="➕ إضافة قاعدة", command=self.add_rule).pack(fill=tk.X, pady=2)
-        ttk.Button(rule_editor, text="🗑️ حذف القاعدة المحددة", command=self.remove_selected_rule).pack(fill=tk.X, pady=2)
-        ttk.Button(rule_editor, text="⬆️ تحريك لأعلى", command=lambda: self._move_rule(-1)).pack(fill=tk.X, pady=2)
-        ttk.Button(rule_editor, text="⬇️ تحريك لأسفل", command=lambda: self._move_rule(1)).pack(fill=tk.X, pady=2)
-        ttk.Button(rule_editor, text="🧹 تفريغ كل القواعد",
-                   command=lambda: self.rules_tree.delete(*self.rules_tree.get_children())).pack(fill=tk.X, pady=2)
-        ttk.Button(rule_editor, text="💾 حفظ القواعد (JSON)", command=self.save_rules_json).pack(fill=tk.X, pady=2)
-        ttk.Button(rule_editor, text="📂 استيراد القواعد (JSON)", command=self.load_rules_json).pack(fill=tk.X, pady=2)
+        add_row = ttk.Frame(rule_editor)
+        add_row.pack(fill=tk.X)
+        ttk.Button(add_row, text="➕ إضافة قاعدة", command=self.add_rule).pack(side=tk.RIGHT, padx=(0, 2))
+        ttk.Button(add_row, text="🗑️ حذف المحددة", command=self.remove_selected_rule).pack(side=tk.LEFT, padx=(2, 0))
 
         rules_options = ttk.Frame(self.tab_rules)
-        rules_options.pack(fill=tk.X, pady=5)
+        rules_options.pack(fill=tk.X, pady=(4, 0))
+
+        ttk.Button(
+            rules_options,
+            text="🚀 بدء الفرز حسب القواعد المخصصة",
+            command=lambda: self.run_in_thread(self.worker_rules_sort)
+        ).pack(side=tk.LEFT, padx=4, pady=4)
+
+        checks_row = ttk.Frame(rules_options)
+        checks_row.pack(side=tk.RIGHT)
 
         self.rules_recursive_var = tk.BooleanVar(value=True)
         ttk.Checkbutton(
-            rules_options,
-            text="تضمين المجلدات الفرعية (جمع وفرز كل الملفات المتداخلة)",
+            checks_row,
+            text="تضمين المجلدات الفرعية",
             variable=self.rules_recursive_var
-        ).pack(anchor="ne")
+        ).pack(side=tk.RIGHT, padx=6)
 
         self.rules_auto_empty_var = tk.BooleanVar(value=True)
         ttk.Checkbutton(
-            rules_options,
-            text="حذف المجلدات الفارغة تلقائيًا بعد الفرز",
+            checks_row,
+            text="حذف المجلدات الفارغة بعد الفرز",
             variable=self.rules_auto_empty_var
-        ).pack(anchor="ne")
+        ).pack(side=tk.RIGHT, padx=6)
+
+        unmatched_row = ttk.Frame(rules_options)
+        unmatched_row.pack(side=tk.RIGHT, padx=(0, 6))
 
         self.rules_unmatched_var = tk.StringVar(value=UNMATCHED_KEEP)
-        ttk.Label(rules_options, text="الملفات غير المطابقة لأي قاعدة:").pack(anchor="ne", pady=(6, 0))
+        ttk.Label(unmatched_row, text="غير المطابقة:").pack(side=tk.RIGHT)
         ttk.Combobox(
-            rules_options,
+            unmatched_row,
             textvariable=self.rules_unmatched_var,
             state="readonly",
             values=[UNMATCHED_KEEP, UNMATCHED_OTHER],
-            width=45
-        ).pack(anchor="ne")
-
-        ttk.Button(
-            self.tab_rules,
-            text="🚀 بدء الفرز حسب القواعد المخصصة",
-            command=lambda: self.run_in_thread(self.worker_rules_sort)
-        ).pack(anchor="e", pady=10)
+            width=38
+        ).pack(side=tk.RIGHT)
 
     def _update_rule_value_hint(self, *_args):
         rtype = self.rule_type_var.get()

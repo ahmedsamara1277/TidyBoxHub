@@ -20,8 +20,9 @@
   .container { max-width: 1050px; margin: 0 auto; }
   h1 { font-size: 1.35rem; color: var(--accent); margin: 0 0 2px; }
   .header-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-  #dlBtn { flex-shrink: 0; background: var(--panel); color: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; cursor: pointer; font-size: .85rem; font-family: inherit; text-decoration: none; display: inline-block; }
-  #dlBtn:hover { color: var(--text); border-color: var(--accent); }
+  #dlGroup { flex-shrink: 0; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  #dlGroup button { background: var(--panel); color: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; cursor: pointer; font-size: .85rem; font-family: inherit; }
+  #dlGroup button:hover { color: var(--text); border-color: var(--accent); }
   .subtitle { color: var(--muted); font-size: .88rem; margin-bottom: 14px; }
   .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
   .tabs button {
@@ -81,7 +82,11 @@
 <div class="container">
   <div class="header-row">
     <h1>🧰 TidyBoxHub — منظومة إدارة وهندسة الملفات الذكية</h1>
-    <a id="dlBtn" href="Mac_Files_Org.py" download="Mac_Files_Org.py" title="تنزيل نسخة سطح المكتب (Python) لاستخدامها دون اتصال">⬇️ تنزيل التطبيق</a>
+    <span id="dlGroup">
+      <button data-dl="mac" title="تنزيل التطبيق مع تعليمات التشغيل على macOS">🍎 نسخة ماك</button>
+      <button data-dl="win" title="تنزيل التطبيق مع تعليمات التشغيل على Windows">🪟 نسخة ويندوز</button>
+      <button data-dl="linux" title="تنزيل التطبيق مع تعليمات التشغيل على Linux">🐧 نسخة لينكس</button>
+    </span>
   </div>
   <div class="subtitle">
     تعمل الأداة داخل متصفحك: تُقرأ الملفات وتُعالج <b>محليًا على جهازك مباشرة</b> — لا يُرفع أي ملف إلى أي خادم.
@@ -348,8 +353,35 @@ function checkRoot(key) {
   return S[key].dirHandle;
 }
 
-$("dlBtn").addEventListener("click", () => {
-  log("[+] بدأ تنزيل نسخة سطح المكتب: Mac_Files_Org.py. شغّلها بعد التثبيت بأمر: python3 Mac_Files_Org.py", "lg-info");
+const DL_STEPS = {
+  mac: [
+    "1) ثبّت Python من موقع python.org (أو من المتجر)، فهو يأتي مع واجهة التطبيق مدمجة.",
+    "2) ضع الملف الذي نزّلته في مجلد مثل سطح المكتب أو التنزيلات.",
+    "3) افتح Terminal واكتب: python3 Mac_Files_Org.py"
+  ],
+  win: [
+    "1) ثبّت Python من موقع python.org، وتأكد من تأشير خيار tcl/tk أثناء التثبيت.",
+    "2) ضع الملف الذي نزّلته في مجلد مثل سطح المكتب أو التنزيلات.",
+    "3) شغّل الملف بالنقر المزدوج عليه، أو من cmd بأمر: py Mac_Files_Org.py"
+  ],
+  linux: [
+    "1) ثبّت المتطلبات بالأمر: sudo apt install python3 python3-tk",
+    "2) ضع الملف الذي نزّلته في مجلد منزلك.",
+    "3) شغّل التطبيق بأمر: python3 Mac_Files_Org.py"
+  ]
+};
+document.querySelectorAll("[data-dl]").forEach((btn) => {
+  btn.onclick = () => {
+    const os = btn.dataset.dl;
+    const a = document.createElement("a");
+    a.href = "Mac_Files_Org.py";
+    a.download = "Mac_Files_Org.py";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    log(`[+] بدأ تنزيل التطبيق (${os === "mac" ? "macOS" : os === "win" ? "Windows" : "Linux"}). خطوات التشغيل:`, "lg-info");
+    DL_STEPS[os].forEach((s) => log("[i] " + s, "lg-dim"));
+  };
 });
 
 async function runTask(fn) {

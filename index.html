@@ -20,8 +20,8 @@
   .container { max-width: 1050px; margin: 0 auto; }
   h1 { font-size: 1.35rem; color: var(--accent); margin: 0 0 2px; }
   .header-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-  #fsBtn { flex-shrink: 0; background: var(--panel); color: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; cursor: pointer; font-size: .85rem; font-family: inherit; }
-  #fsBtn:hover { color: var(--text); border-color: var(--accent); }
+  #dlBtn { flex-shrink: 0; background: var(--panel); color: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; cursor: pointer; font-size: .85rem; font-family: inherit; text-decoration: none; display: inline-block; }
+  #dlBtn:hover { color: var(--text); border-color: var(--accent); }
   .subtitle { color: var(--muted); font-size: .88rem; margin-bottom: 14px; }
   .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
   .tabs button {
@@ -81,7 +81,7 @@
 <div class="container">
   <div class="header-row">
     <h1>🧰 TidyBoxHub — منظومة إدارة وهندسة الملفات الذكية</h1>
-    <button id="fsBtn" title="تكبير التطبيق لملء الشاشة أو إعادته لحجمه الطبيعي">⛶ تكبير التطبيق</button>
+    <a id="dlBtn" href="Mac_Files_Org.py" download="Mac_Files_Org.py" title="تنزيل نسخة سطح المكتب (Python) لاستخدامها دون اتصال">⬇️ تنزيل التطبيق</a>
   </div>
   <div class="subtitle">
     تعمل الأداة داخل متصفحك: تُقرأ الملفات وتُعالج <b>محليًا على جهازك مباشرة</b> — لا يُرفع أي ملف إلى أي خادم.
@@ -348,17 +348,8 @@ function checkRoot(key) {
   return S[key].dirHandle;
 }
 
-const fsBtn = $("fsBtn");
-fsBtn.onclick = async () => {
-  try {
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else await document.documentElement.requestFullscreen();
-  } catch (e) {
-    log("[!] متصفحك رفض الدخول إلى وضع ملء الشاشة. جرّب الضغط على المفتاح F11 بدلًا من ذلك.", "lg-warn");
-  }
-};
-document.addEventListener("fullscreenchange", () => {
-  fsBtn.textContent = document.fullscreenElement ? "⛶ تصغير التطبيق" : "⛶ تكبير التطبيق";
+$("dlBtn").addEventListener("click", () => {
+  log("[+] بدأ تنزيل نسخة سطح المكتب: Mac_Files_Org.py. شغّلها بعد التثبيت بأمر: python3 Mac_Files_Org.py", "lg-info");
 });
 
 async function runTask(fn) {

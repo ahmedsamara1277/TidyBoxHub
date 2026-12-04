@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TidyBoxHub — فرز الملفات حسب قواعد مخصصة</title>
+<style>
+  :root {
+    --bg: #0f172a; --panel: #1e293b; --panel2: #273449; --border: #334155;
+    --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; --ok: #4ade80;
+    --warn: #fbbf24; --err: #f87171;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 20px; background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", Tahoma, Arial, sans-serif; min-height: 100vh;
+  }
+  .container { max-width: 1000px; margin: 0 auto; }
+  h1 { font-size: 1.4rem; color: var(--accent); margin: 0 0 4px; }
+  .subtitle { color: var(--muted); font-size: .9rem; margin-bottom: 18px; }
+  .panel {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 14px; margin-bottom: 14px;
+  }
+  .panel h2 { font-size: 1rem; margin: 0 0 10px; color: var(--accent); }
+  button {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 14px; cursor: pointer; font-size: .9rem;
+    font-family: inherit;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: #0369a1; border-color: #0284c7; font-weight: bold; }
+  button.danger { background: #7f1d1d; border-color: #b91c1c; }
+  input, select {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px; font-size: .9rem; font-family: inherit;
+  }
+  label { font-size: .82rem; color: var(--muted); display: block; margin-bottom: 4px; }
+  .folder-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  #folderName { color: var(--ok); font-weight: bold; }
+  .hint { color: var(--muted); font-size: .8rem; }
+  .editor-grid { display: grid; grid-template-columns: 1fr 1fr 1fr auto auto; gap: 10px; align-items: end; }
+  .editor-grid .field input, .editor-grid .field select { width: 100%; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+  th, td { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--border); font-size: .88rem; }
+  th { color: var(--accent); font-weight: 600; background: var(--panel2); }
+  td .rowbtns { display: flex; gap: 4px; }
+  td .rowbtns button { padding: 3px 8px; font-size: .8rem; }
+  .options-row { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; }
+  .options-row .chk { display: flex; align-items: center; gap: 6px; color: var(--text); font-size: .9rem; }
+  .actions-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  #log {
+    background: #020617; border: 1px solid var(--border); border-radius: 8px;
+    height: 260px; overflow-y: auto; padding: 10px; font-family: Consolas, monospace;
+    font-size: .82rem; line-height: 1.6; white-space: pre-wrap; direction: rtl;
+  }
+  .lg-ok { color: var(--ok); } .lg-err { color: var(--err); } .lg-warn { color: var(--warn); } .lg-info { color: var(--accent); }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .75rem; }
+  .badge.ok { background: #14532d; color: var(--ok); }
+  .badge.err { background: #7f1d1d; color: var(--err); }
+  @media (max-width: 720px) { .editor-grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>🧭 TidyBoxHub — الفرز حسب قواعد مخصصة</h1>
+  <div class="subtitle">
+    تعمل الأداة داخل متصفحك: يتم قراءة الملفات ونقلها <b>محليًا على جهازك مباشرة</b> — لا يتم رفع أي ملف إلى أي خادم.
+    يتطلب متصفح Chrome أو Edge حديثًا.
+  </div>
+
+  <div class="panel">
+    <h2>١. اختر المجلد المطلوب فرزه</h2>
+    <div class="folder-row">
+      <button class="primary" id="pickBtn">📂 اختيار مجلد</button>
+      <span id="folderName">لم يتم اختيار مجلد</span>
+      <span id="scanInfo" class="hint"></span>
+    </div>
+    <div class="options-row" style="margin-top:10px">
+      <label class="chk"><input type="checkbox" id="recursive" checked> تضمين المجلدات الفرعية</label>
+      <label class="chk"><input type="checkbox" id="autoEmpty" checked> حذف المجلدات الفارغة بعد الفرز</label>
+      <span>
+        <label>الملفات غير المطابقة لأي قاعدة</label>
+        <select id="unmatched">
+          <option value="keep">إبقاؤها في مكانها</option>
+          <option value="other">نقلها إلى Other_Files</option>
+        </select>
+      </span>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>٢. القواعد (بترتيب الأولوية — أول قاعدة تطابق تحدد مجلد الهدف)</h2>
+    <div class="editor-grid">
+      <div class="field">
+        <label>نوع القاعدة</label>
+        <select id="ruleType">
+          <option value="keyword">كلمات مفتاحية في الاسم</option>
+          <option value="ext">امتدادات الملفات</option>
+          <option value="path">جزء من المسار</option>
+        </select>
+      </div>
+      <div class="field">
+        <label id="valueLabel">القيم (مفصولة بفواصل)</label>
+        <input id="ruleValue" placeholder="مثال: عقد، هوية، حكم">
+      </div>
+      <div class="field">
+        <label>مجلد الهدف (يمكن أن يكون متداخلًا)</label>
+        <input id="ruleTarget" placeholder="مثال: Legal/Contracts">
+      </div>
+      <button id="addRule">➕ إضافة</button>
+      <button class="danger" id="clearRules">🧹 تفريغ</button>
+    </div>
+    <table id="rulesTable">
+      <thead><tr><th style="width:26%">نوع القاعدة</th><th>القيم</th><th style="width:22%">مجلد الهدف</th><th style="width:120px">أدوات</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <div class="options-row" style="margin-top:10px">
+      <button id="saveRules">💾 حفظ القواعد (JSON)</button>
+      <button id="loadRules">📂 استيراد القواعد (JSON)</button>
+      <input type="file" id="rulesFile" accept=".json" hidden>
+      <span class="hint">مثال امتدادات: pdf, docx — مثال مسار: Downloads/2024</span>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>٣. التشغيل</h2>
+    <div class="actions-row">
+      <button class="primary" id="startBtn">🚀 بدء الفرز</button>
+      <button id="stopBtn" disabled>⏹ إيقاف</button>
+      <span id="status"></span>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>سجل العمليات</h2>
+    <div id="log"></div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const RULE_TYPES = { keyword: "كلمات مفتاحية في الاسم", ext: "امتدادات الملفات", path: "جزء من المسار" };
+let dirHandle = null, rules = [], running = false, stopFlag = false, scanned = 0;
+
+function log(msg, cls = "lg-info") {
+  const el = $("log");
+  const line = document.createElement("div");
+  line.className = cls;
+  line.textContent = msg;
+  el.appendChild(line);
+  el.scrollTop = el.scrollHeight;
+}
+function setStatus(html, badge = "") {
+  $("status").innerHTML = badge ? `<span class="badge ${badge}">${html}</span>` : html;
+}
+
+/* ---------- folder pick & scan ---------- */
+$("pickBtn").onclick = async () => {
+  if (!window.showDirectoryPicker) {
+    log("[!] متصفحك لا يدعم الوصول إلى المجلدات. استخدم Chrome أو Edge حديثًا.", "lg-err");
+    return;
+  }
+  try {
+    dirHandle = await window.showDirectoryPicker({ mode: "readwrite" });
+    $("folderName").textContent = "📁 " + dirHandle.name;
+    log("[+] تم اختيار المجلد: " + dirHandle.name);
+  } catch (e) { /* user cancelled */ }
+};
+
+async function* walk(dirHandle, prefix, recursive) {
+  for await (const entry of dirHandle.values()) {
+    if (stopFlag) return;
+    const relPath = prefix ? prefix + "/" + entry.name : entry.name;
+    if (entry.kind === "file") {
+      yield { file: entry, relPath };
+    } else if (entry.kind === "directory" && recursive) {
+      yield* walk(entry, relPath, recursive);
+    }
+  }
+}
+
+/* ---------- rules editor ---------- */
+function valueHint() {
+  const t = $("ruleType").value;
+  $("valueLabel").textContent = "القيم (مفصولة بفواصل)";
+  $("ruleValue").placeholder =
+    t === "keyword" ? "مثال: عقد، هوية، حكم" :
+    t === "ext" ? "مثال: pdf, docx, jpg" : "مثال: Downloads/2024, قسم القانونية";
+}
+$("ruleType").onchange = valueHint;
+valueHint();
+
+function renderRules() {
+  const tbody = $("rulesTable").querySelector("tbody");
+  tbody.innerHTML = "";
+  rules.forEach((r, i) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td>${RULE_TYPES[r.type]}</td>
+      <td>${escapeHtml(r.value)}</td>
+      <td>${escapeHtml(r.target)}</td>
+      <td><div class="rowbtns">
+        <button data-act="up" data-i="${i}">⬆️</button>
+        <button data-act="down" data-i="${i}">⬇️</button>
+        <button data-act="del" data-i="${i}">🗑️</button>
+      </div></td>`;
+    tbody.appendChild(tr);
+  });
+}
+function escapeHtml(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+$("rulesTable").addEventListener("click", (e) => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  const i = +btn.dataset.i;
+  if (btn.dataset.act === "del") rules.splice(i, 1);
+  if (btn.dataset.act === "up" && i > 0) [rules[i - 1], rules[i]] = [rules[i], rules[i - 1]];
+  if (btn.dataset.act === "down" && i < rules.length - 1) [rules[i + 1], rules[i]] = [rules[i], rules[i + 1]];
+  renderRules();
+});
+$("addRule").onclick = () => {
+  const value = $("ruleValue").value.trim();
+  const target = $("ruleTarget").value.trim();
+  if (!value) return log("[!] أدخل قيم القاعدة قبل الإضافة.", "lg-warn");
+  if (!target) return log("[!] أدخل مجلد الهدف قبل الإضافة.", "lg-warn");
+  rules.push({ type: $("ruleType").value, value, target });
+  log(`[+] تمت إضافة قاعدة: ${RULE_TYPES[$("ruleType").value]} → ${target}`);
+  $("ruleValue").value = ""; $("ruleTarget").value = "";
+  renderRules();
+};
+$("clearRules").onclick = () => { rules = []; renderRules(); };
+
+$("saveRules").onclick = () => {
+  if (!rules.length) return log("[!] لا توجد قواعد لحفظها.", "lg-warn");
+  const blob = new Blob([JSON.stringify(rules, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "tidybox-rules.json";
+  a.click();
+  log("[✓] تم تنزيل ملف القواعد.");
+};
+$("loadRules").onclick = () => $("rulesFile").click();
+$("rulesFile").onchange = async () => {
+  const f = $("rulesFile").files[0];
+  if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    let n = 0;
+    for (const r of data) {
+      if (RULE_TYPES[r.type] && r.value && r.target) { rules.push(r); n++; }
+    }
+    renderRules();
+    log(`[✓] تم استيراد ${n} قاعدة.`);
+  } catch (e) { log("[!] ملف القواعد غير صالح: " + e.message, "lg-err"); }
+  $("rulesFile").value = "";
+};
+
+/* ---------- matching (same logic as desktop app) ---------- */
+function compileValue(type, raw) {
+  const tokens = raw.split(/[,،]/).map((t) => t.trim()).filter(Boolean);
+  if (type === "ext") {
+    return tokens.map((t) => (t.startsWith(".") ? t.toLowerCase() : "." + t.toLowerCase()));
+  }
+  return tokens.map((t) => t.toLowerCase());
+}
+function matches(type, compiled, relPath) {
+  const name = relPath.split("/").pop().toLowerCase();
+  if (type === "ext") return compiled.includes(name.slice(name.lastIndexOf(".")));
+  if (type === "path") {
+    const norm = relPath.toLowerCase();
+    return compiled.some((frag) => norm.includes(frag.replace(/\\/g, "/")));
+  }
+  return compiled.some((k) => name.includes(k));
+}
+
+/* ---------- helpers ---------- */
+async function getDirNested(rootHandle, target) {
+  let cur = rootHandle;
+  for (const part of target.split("/").filter(Boolean)) {
+    cur = await cur.getDirectoryHandle(part, { create: true });
+  }
+  return cur;
+}
+function randSuffix() {
+  return Math.random().toString(16).slice(2, 8);
+}
+
+/* ---------- sorting ---------- */
+$("startBtn").onclick = async () => {
+  if (running) return;
+  if (!dirHandle) return log("[-] اختر مجلدًا أولًا.", "lg-err");
+  if (!rules.length) return log("[-] أضف قاعدة واحدة على الأقل.", "lg-err");
+  if (typeof dirHandle.values !== "function") return log("[-] المتصفح لا يدعم فحص المجلد.", "lg-err");
+
+  running = true; stopFlag = false;
+  $("startBtn").disabled = true; $("stopBtn").disabled = false;
+  setStatus("جارٍ الفرز...", "");
+  const recursive = $("recursive").checked;
+  const autoEmpty = $("autoEmpty").checked;
+  const toOther = $("unmatched").value === "other";
+
+  try {
+    log(`[+] بدء الفرز وفق ${rules.length} قاعدة في: ${dirHandle.name}`);
+    const compiledRules = rules.map((r) => ({ type: r.type, compiled: compileValue(r.type, r.value), target: r.target }));
+    for (const r of compiledRules) log(`    • ${RULE_TYPES[r.type]} → ${r.target}`);
+
+    const targetHandles = new Map();
+    let otherHandle = null;
+    if (toOther) {
+      otherHandle = await getDirNested(dirHandle, "Other_Files");
+      targetHandles.set("Other_Files", { handle: otherHandle, rel: "Other_Files" });
+    }
+
+    const files = [];
+    scanned = 0;
+    for await (const item of walk(dirHandle, "", recursive)) {
+      scanned++;
+      files.push(item);
+      if (scanned % 500 === 0) log(`[…] فحص: ${scanned} ملف حتى الآن`);
+    }
+    log(`[✓] تم مسح ${files.length} ملف.`);
+
+    let moved = 0;
+    for (const { file, relPath } of files) {
+      if (stopFlag) { log("[⏹] تم إيقاف العملية.", "lg-warn"); break; }
+      const parentRel = relPath.includes("/") ? relPath.slice(0, relPath.lastIndexOf("/")) : "";
+      const name = relPath.split("/").pop();
+
+      let destHandle = null, destRel = null;
+      for (const r of compiledRules) {
+        if (matches(r.type, r.compiled, relPath)) {
+          if (!targetHandles.has(r.target)) {
+            const h = await getDirNested(dirHandle, r.target);
+            targetHandles.set(r.target, { handle: h, rel: r.target });
+          }
+          destHandle = targetHandles.get(r.target).handle;
+          destRel = targetHandles.get(r.target).rel;
+          break;
+        }
+      }
+      if (!destHandle) {
+        if (!otherHandle) continue;
+        destHandle = otherHandle; destRel = "Other_Files";
+      }
+      if (parentRel === destRel) continue;
+
+      let finalName = name;
+      try {
+        await destHandle.getFileHandle(name);
+        const dot = name.lastIndexOf(".");
+        finalName = dot > 0
+          ? `${name.slice(0, dot)}_${randSuffix()}${name.slice(dot)}`
+          : `${name}_${randSuffix()}`;
+        log(`[!] تعارض في الاسم: ${name} → ${finalName}`, "lg-warn");
+      } catch (e) { /* name free */ }
+
+      try {
+        await file.move(destHandle, finalName);
+        moved++;
+        if (moved % 50 === 0) log(`[…] تم نقل ${moved} ملف حتى الآن`);
+      } catch (e) {
+        log(`[!] فشل نقل ${name}: ${e.message}`, "lg-err");
+      }
+    }
+
+    log(`[✓] تم فرز ${moved} ملف من أصل ${files.length}.`, "lg-ok");
+
+    if (autoEmpty && !stopFlag && dirHandle.removeEntry) {
+      let removed = 0;
+      const dirs = [];
+      await collectDirs(dirHandle, "", dirs);
+      dirs.sort((a, b) => b.rel.length - a.rel.length);
+      for (const d of dirs) {
+        if (stopFlag) break;
+        if (isTargetPath(d.rel, targetHandles)) continue;
+        if (await isEmpty(d.handle)) {
+          try { await d.parent.removeEntry(d.name); removed++; } catch (e) { /* ignore */ }
+        }
+      }
+      if (removed) log(`[🧹] تم حذف ${removed} مجلد فارغ.`, "lg-ok");
+    }
+
+    setStatus(stopFlag ? "تم الإيقاف" : "اكتمل الفرز ✓", stopFlag ? "err" : "ok");
+    log("[🎉] اكتملت العملية.", "lg-ok");
+  } catch (e) {
+    log("[!] خطأ غير متوقع: " + e.message, "lg-err");
+    setStatus("خطأ", "err");
+  } finally {
+    running = false;
+    $("startBtn").disabled = false; $("stopBtn").disabled = true;
+  }
+};
+
+$("stopBtn").onclick = () => {
+  if (running) { stopFlag = true; log("[⏹] طُلب الإيقاف...", "lg-warn"); }
+};
+
+async function collectDirs(handle, prefix, out) {
+  for await (const entry of handle.values()) {
+    if (entry.kind === "directory") {
+      const rel = prefix ? prefix + "/" + entry.name : entry.name;
+      out.push({ handle: entry, parent: handle, name: entry.name, rel });
+      await collectDirs(entry, rel, out);
+    }
+  }
+}
+function isTargetPath(rel, targetHandles) {
+  for (const t of targetHandles.values()) {
+    if (rel === t.rel || rel.startsWith(t.rel + "/")) return true;
+  }
+  return false;
+}
+async function isEmpty(dirHandle) {
+  for await (const _ of dirHandle.values()) return false;
+  return true;
+}
+
+log("[i] مرحبًا بك في TidyBoxHub — اختر مجلدًا، أضف قواعدك، ثم اضغط بدء الفرز.");
+if (!window.showDirectoryPicker) {
+  log("[!] تنبيه: هذا المتصفح لا يدعم الوصول إلى المجلدات المحلية. افتح الصفحة في Chrome أو Edge.", "lg-err");
+}
+</script>
+</body>
+</html>

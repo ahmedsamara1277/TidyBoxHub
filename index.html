@@ -119,6 +119,7 @@
       <div class="desc">فحص متعدد المراحل: الحجم ← بصمة سريعة (أول 8 كيلوبايت + الحجم) ← بصمة SHA-256 كاملة للمحتوى، للتأكد من التطابق 100% قبل حذف أي مكرر. يُحتفظ بأقصر مسار ويُحذف الباقي.</div>
       <div class="folder-row">
         <button class="primary" data-pick="dedup">📂 اختيار مجلد</button>
+        <button data-add="dedup" title="إضافة مجلد آخر ليعمل على المجلدات كلها معًا">➕ إضافة مجلد</button>
         <span class="folder-name" id="folder-dedup">لم يتم اختيار مجلد</span>
       </div>
       <div class="options-row">
@@ -137,6 +138,7 @@
       <div class="desc">تصنيف تلقائي داخل كل مجلد: الوثائق القانونية والهويات (Legal_and_IDs) وفق كلمات عربية معروفة، الوسائط والمسوح الضوئية (Media_and_Scans) وفق الامتدادات، والباقي في General_Files.</div>
       <div class="folder-row">
         <button class="primary" data-pick="sort">📂 اختيار مجلد</button>
+        <button data-add="sort" title="إضافة مجلد آخر ليعمل على المجلدات كلها معًا">➕ إضافة مجلد</button>
         <span class="folder-name" id="folder-sort">لم يتم اختيار مجلد</span>
       </div>
       <div class="options-row">
@@ -155,6 +157,7 @@
       <div class="desc">أنشئ قواعدك الخاصة: كلمات مفتاحية في الاسم، امتدادات، أو أجزاء من المسار. تُطبَّق القواعد بالترتيب من الأعلى إلى الأسفل وأول قاعدة تطابق الملف تحدد مجلد الهدف.</div>
       <div class="folder-row">
         <button class="primary" data-pick="rules">📂 اختيار مجلد</button>
+        <button data-add="rules" title="إضافة مجلد آخر ليعمل على المجلدات كلها معًا">➕ إضافة مجلد</button>
         <span class="folder-name" id="folder-rules">لم يتم اختيار مجلد</span>
       </div>
     </div>
@@ -215,6 +218,7 @@
       <div class="desc">دمج ملفات PDF لكل مجلد فرعي في ملف مجمع واحد (اسم_المجلد_مدمج.pdf)، أو استخراج النصوص من كل PDF إلى ملفات TXT نقية بجانبها. تتطلب اتصالًا بالإنترنت لتحميل مكتبات المعالجة.</div>
       <div class="folder-row">
         <button class="primary" data-pick="pdf">📂 اختيار مجلد</button>
+        <button data-add="pdf" title="إضافة مجلد آخر ليعمل على المجلدات كلها معًا">➕ إضافة مجلد</button>
         <span class="folder-name" id="folder-pdf">لم يتم اختيار مجلد</span>
       </div>
       <div class="folder-row" id="pdfMobileRow" style="display:none">
@@ -243,6 +247,7 @@
       <div class="desc">تسطيح المجلدات: سحب كل الملفات المتشعبة في المجلدات الفرعية إلى المجلد الرئيسي (مع معالجة تعارض الأسماء)، أو حذف المجلدات الفرعية الفارغة المتداخلة.</div>
       <div class="folder-row">
         <button class="primary" data-pick="cleanup">📂 اختيار مجلد</button>
+        <button data-add="cleanup" title="إضافة مجلد آخر ليعمل على المجلدات كلها معًا">➕ إضافة مجلد</button>
         <span class="folder-name" id="folder-cleanup">لم يتم اختيار مجلد</span>
       </div>
       <div class="options-row">
@@ -352,32 +357,47 @@ async function moveWithCollision(fileHandle, name, destDir) {
   await fileHandle.move(destDir, finalName);
 }
 
-document.querySelectorAll("[data-pick]").forEach((btn) => {
-  btn.onclick = async () => {
-    if (!window.showDirectoryPicker) {
-      log("[!] متصفحك لا يدعم الوصول إلى المجلدات. على الجوال لا يسمح النظام للمواقع بنقل ملفات الجهاز — للتنظيم استخدم كمبيوتر مع Chrome أو Edge، أو استخدم تبويب PDF أدناه لاختيار ملفات مباشرة.", "lg-err");
-      return;
-    }
-    try {
-      const key = btn.dataset.pick;
-      S[key].dirHandle = await window.showDirectoryPicker({ mode: "readwrite" });
-      $("folder-" + key).textContent = "📁 " + S[key].dirHandle.name;
-      log(`[+] [${tabTitle(key)}] تم اختيار المجلد: ${S[key].dirHandle.name}`);
-    } catch (e) {
-      if (e && e.name === "AbortError") { /* cancelled */ }
-      else {
-        log("[!] لم يتمكن المتصفح من فتح هذا المجلد: قد يكون مجلد نظام أو مجلدًا محميًا (مثل مجلد المستخدم الرئيسي أو مجلدات macOS/Windows أو مجلد البرنامج نفسه).", "lg-err");
-        log("[i] الحل: اختر مجلدًا عاديًا يحتوي ملفاتك — مثل مجلد داخلي في التنزيلات أو سطح المكتب (مثال: Downloads/ملفاتي) بدلًا من المجلد الرئيسي أو مجلدات النظام.", "lg-warn");
+function pickerUnsupported() {
+  log("[!] متصفحك لا يدعم الوصول إلى المجلدات. على الجوال لا يسمح النظام للمواقع بنقل ملفات الجهاز — للتنظيم استخدم كمبيوتر مع Chrome أو Edge، أو استخدم تبويب PDF أدناه لاختيار ملفات مباشرة.", "lg-err");
+}
+function updateFolderLabel(key) {
+  const list = S[key].dirHandles || [];
+  const el = $("folder-" + key);
+  if (!list.length) { el.textContent = "لم يتم اختيار مجلد"; return; }
+  el.textContent = list.length === 1 ? "📁 " + list[0].name : `📁 ${list[0].name} + ${list.length - 1} مجلدات أخرى`;
+}
+async function pickFolder(key, replace) {
+  if (!window.showDirectoryPicker) { pickerUnsupported(); return; }
+  try {
+    const h = await window.showDirectoryPicker({ mode: "readwrite" });
+    if (replace) S[key].dirHandles = [h];
+    else {
+      S[key].dirHandles = S[key].dirHandles || [];
+      if (S[key].dirHandles.some((x) => x.name === h.name)) {
+        log(`[!] المجلد "${h.name}" مضاف بالفعل.`, "lg-warn");
+        return;
       }
+      S[key].dirHandles.push(h);
     }
-  };
-});
+    updateFolderLabel(key);
+    log(`[+] [${tabTitle(key)}] ${replace ? "تم اختيار" : "أُضيف"} المجلد: ${h.name} (الإجمالي: ${S[key].dirHandles.length})`);
+  } catch (e) {
+    if (e && e.name === "AbortError") { /* cancelled */ }
+    else {
+      log("[!] لم يتمكن المتصفح من فتح هذا المجلد: قد يكون مجلد نظام أو مجلدًا محميًا (مثل مجلد المستخدم الرئيسي أو مجلدات macOS/Windows أو مجلد البرنامج نفسه).", "lg-err");
+      log("[i] الحل: اختر مجلدًا عاديًا يحتوي ملفاتك — مثل مجلد داخلي في التنزيلات أو سطح المكتب (مثال: Downloads/ملفاتي) بدلًا من المجلد الرئيسي أو مجلدات النظام.", "lg-warn");
+    }
+  }
+}
+document.querySelectorAll("[data-pick]").forEach((btn) => { btn.onclick = () => pickFolder(btn.dataset.pick, true); });
+document.querySelectorAll("[data-add]").forEach((btn) => { btn.onclick = () => pickFolder(btn.dataset.add, false); });
 function tabTitle(key) {
   return { dedup: "التكرارات", sort: "التصنيف", rules: "القواعد", pdf: "PDF", cleanup: "التنظيف" }[key];
 }
-function checkRoot(key) {
-  if (!S[key].dirHandle) { log("[-] اختر مجلدًا أولًا.", "lg-err"); return null; }
-  return S[key].dirHandle;
+function checkRoots(key) {
+  const list = (S[key].dirHandles || []).filter(Boolean);
+  if (!list.length) { log("[-] اختر مجلدًا واحدًا على الأقل.", "lg-err"); return null; }
+  return list;
 }
 
 const DL_STEPS = {
@@ -454,8 +474,14 @@ async function fullHash(file) {
 /* ================= 1. DEDUP ================= */
 $("dedupStart").onclick = () => runTask(workerDedup);
 async function workerDedup() {
-  const root = checkRoot("dedup");
-  if (!root) return;
+  const roots = checkRoots("dedup");
+  if (!roots) return;
+  for (const root of roots) {
+    if (stopFlag) return log("[⏹] تم إيقاف العملية.", "lg-warn");
+    await workerDedupOne(root);
+  }
+}
+async function workerDedupOne(root) {
   const recursive = $("dedupRecursive").checked;
   log(`[+] بدء فحص التكرارات في: ${root.name}`);
 
@@ -523,8 +549,14 @@ async function workerDedup() {
 /* ================= 2. SORT ================= */
 $("sortStart").onclick = () => runTask(workerSort);
 async function workerSort() {
-  const root = checkRoot("sort");
-  if (!root) return;
+  const roots = checkRoots("sort");
+  if (!roots) return;
+  for (const root of roots) {
+    if (stopFlag) return log("[⏹] تم إيقاف العملية.", "lg-warn");
+    await workerSortOne(root);
+  }
+}
+async function workerSortOne(root) {
   const recursive = $("sortRecursive").checked;
   log(`[+] بدء الفرز والتصنيف في: ${root.name}`);
 
@@ -651,8 +683,14 @@ function matches(type, compiled, relPath) {
 
 $("rulesStart").onclick = () => runTask(workerRules);
 async function workerRules() {
-  const root = checkRoot("rules");
-  if (!root) return;
+  const roots = checkRoots("rules");
+  if (!roots) return;
+  for (const root of roots) {
+    if (stopFlag) return log("[⏹] تم إيقاف العملية.", "lg-warn");
+    await workerRulesOne(root);
+  }
+}
+async function workerRulesOne(root) {
   if (!rules.length) return log("[-] أضف قاعدة واحدة على الأقل.", "lg-err");
   const recursive = $("rulesRecursive").checked;
   const toOther = $("unmatched").value === "other";
@@ -715,8 +753,14 @@ function checkPdfLibs() {
 $("pdfMerge").onclick = () => runTask(workerPdfMerge);
 async function workerPdfMerge() {
   if (!checkPdfLibs()) return;
-  const root = checkRoot("pdf");
-  if (!root) return;
+  const roots = checkRoots("pdf");
+  if (!roots) return;
+  for (const root of roots) {
+    if (stopFlag) return log("[⏹] تم إيقاف العملية.", "lg-warn");
+    await workerPdfMergeOne(root);
+  }
+}
+async function workerPdfMergeOne(root) {
   const recursive = $("pdfRecursive").checked;
   log(`[+] بدء فحص ودمج ملفات PDF داخل: ${root.name}`);
 
@@ -827,8 +871,14 @@ async function workerPdfExtractMobile() {
 }
 async function workerPdfExtract() {
   if (!checkPdfLibs()) return;
-  const root = checkRoot("pdf");
-  if (!root) return;
+  const roots = checkRoots("pdf");
+  if (!roots) return;
+  for (const root of roots) {
+    if (stopFlag) return log("[⏹] تم إيقاف العملية.", "lg-warn");
+    await workerPdfExtractOne(root);
+  }
+}
+async function workerPdfExtractOne(root) {
   const recursive = $("pdfRecursive").checked;
   log(`[+] بدء استخراج النصوص من ملفات PDF في: ${root.name}`);
 
@@ -864,8 +914,14 @@ async function workerPdfExtract() {
 /* ================= 5. CLEANUP ================= */
 $("flattenStart").onclick = () => runTask(workerFlatten);
 async function workerFlatten() {
-  const root = checkRoot("cleanup");
-  if (!root) return;
+  const roots = checkRoots("cleanup");
+  if (!roots) return;
+  for (const root of roots) {
+    if (stopFlag) return log("[⏹] تم إيقاف العملية.", "lg-warn");
+    await workerFlattenOne(root);
+  }
+}
+async function workerFlattenOne(root) {
   log(`[+] بدء تسطيح المجلدات الفرعية إلى: ${root.name}`);
 
   let moved = 0;
@@ -887,8 +943,14 @@ async function workerFlatten() {
 
 $("cleanEmptyStart").onclick = () => runTask(workerCleanEmpty);
 async function workerCleanEmpty() {
-  const root = checkRoot("cleanup");
-  if (!root) return;
+  const roots = checkRoots("cleanup");
+  if (!roots) return;
+  for (const root of roots) {
+    if (stopFlag) return log("[⏹] تم إيقاف العملية.", "lg-warn");
+    await workerCleanEmptyOne(root);
+  }
+}
+async function workerCleanEmptyOne(root) {
   log(`[+] بدء فحص وحذف المجلدات الفارغة في: ${root.name}`);
   const removed = await removeEmptyDirs(root, null);
   log(`[✓] تم حذف ${removed} مجلد فارغ.`, "lg-ok");

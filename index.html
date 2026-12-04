@@ -331,7 +331,13 @@ document.querySelectorAll("[data-pick]").forEach((btn) => {
       S[key].dirHandle = await window.showDirectoryPicker({ mode: "readwrite" });
       $("folder-" + key).textContent = "📁 " + S[key].dirHandle.name;
       log(`[+] [${tabTitle(key)}] تم اختيار المجلد: ${S[key].dirHandle.name}`);
-    } catch (e) { /* cancelled */ }
+    } catch (e) {
+      if (e && e.name === "AbortError") { /* cancelled */ }
+      else {
+        log("[!] لم يتمكن المتصفح من فتح هذا المجلد: قد يكون مجلد نظام أو مجلدًا محميًا (مثل مجلد المستخدم الرئيسي أو مجلدات macOS/Windows أو مجلد البرنامج نفسه).", "lg-err");
+        log("[i] الحل: اختر مجلدًا عاديًا يحتوي ملفاتك — مثل مجلد داخلي في التنزيلات أو سطح المكتب (مثال: Downloads/ملفاتي) بدلًا من المجلد الرئيسي أو مجلدات النظام.", "lg-warn");
+      }
+    }
   };
 });
 function tabTitle(key) {

@@ -28,7 +28,7 @@
 
 | النسخة | مكانها بعد البناء | ملاحظات |
 |---|---|---|
-| 🥚 أندرويد (APK) | تبويب Actions → Build Android APK → TidyBoxHub-Android | يتعامل مع ملفات الهاتف فعليًا عبر SAF. ثبّته بتفعيل "مصادر غير معروفة" |
+| 🥚 أندرويد (APK) | تبويب Actions → Build Android APK → TidyBoxHub-Android | متصفح مجلدات داخل التطبيق مع زر اختيار الكل، بعد منح صلاحية «الوصول لكل الملفات» مرة واحدة. ثبّته بتفعيل "مصادر غير معروفة" |
 | 🪟 ويندوز (.exe) | Actions → Build Desktop Apps → TidyBoxHub-Windows | ملف واحد قابل للتشغيل مباشرة؛ قد تظهر لافتة Windows SmartScreen — اضغط "تشغيل على أي حال" |
 | 🍎 macOS (.dmg) | Actions → Build Desktop Apps → TidyBoxHub-macOS | غير موقّع؛ أول تشغيل: زر أيمن على التطبيق → Open |
 

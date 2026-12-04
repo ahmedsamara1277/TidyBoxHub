@@ -3,7 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>TidyBoxHub — فرز الملفات حسب قواعد مخصصة</title>
+<title>TidyBoxHub — منظومة إدارة وهندسة الملفات الذكية</title>
+<script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
 <style>
   :root {
     --bg: #0f172a; --panel: #1e293b; --panel2: #273449; --border: #334155;
@@ -12,17 +14,26 @@
   }
   * { box-sizing: border-box; }
   body {
-    margin: 0; padding: 20px; background: var(--bg); color: var(--text);
+    margin: 0; padding: 16px; background: var(--bg); color: var(--text);
     font-family: "Segoe UI", Tahoma, Arial, sans-serif; min-height: 100vh;
   }
-  .container { max-width: 1000px; margin: 0 auto; }
-  h1 { font-size: 1.4rem; color: var(--accent); margin: 0 0 4px; }
-  .subtitle { color: var(--muted); font-size: .9rem; margin-bottom: 18px; }
+  .container { max-width: 1050px; margin: 0 auto; }
+  h1 { font-size: 1.35rem; color: var(--accent); margin: 0 0 2px; }
+  .subtitle { color: var(--muted); font-size: .88rem; margin-bottom: 14px; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .tabs button {
+    background: var(--panel); color: var(--muted); border: 1px solid var(--border);
+    border-radius: 8px; padding: 9px 14px; cursor: pointer; font-size: .9rem; font-family: inherit;
+  }
+  .tabs button.active { background: #075985; color: #fff; border-color: var(--accent); }
+  .tabpane { display: none; }
+  .tabpane.active { display: block; }
   .panel {
     background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
-    padding: 14px; margin-bottom: 14px;
+    padding: 14px; margin-bottom: 12px;
   }
   .panel h2 { font-size: 1rem; margin: 0 0 10px; color: var(--accent); }
+  .desc { color: var(--muted); font-size: .84rem; margin-bottom: 10px; line-height: 1.6; }
   button {
     background: var(--panel2); color: var(--text); border: 1px solid var(--border);
     border-radius: 8px; padding: 8px 14px; cursor: pointer; font-size: .9rem;
@@ -38,24 +49,25 @@
   }
   label { font-size: .82rem; color: var(--muted); display: block; margin-bottom: 4px; }
   .folder-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-  #folderName { color: var(--ok); font-weight: bold; }
+  .folder-name { color: var(--ok); font-weight: bold; }
   .hint { color: var(--muted); font-size: .8rem; }
+  .options-row { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  .chk { display: flex; align-items: center; gap: 6px; color: var(--text); font-size: .9rem; }
+  .actions-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .editor-grid { display: grid; grid-template-columns: 1fr 1fr 1fr auto auto; gap: 10px; align-items: end; }
   .editor-grid .field input, .editor-grid .field select { width: 100%; }
   table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-  th, td { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--border); font-size: .88rem; }
+  th, td { padding: 7px 10px; text-align: right; border-bottom: 1px solid var(--border); font-size: .86rem; }
   th { color: var(--accent); font-weight: 600; background: var(--panel2); }
-  td .rowbtns { display: flex; gap: 4px; }
-  td .rowbtns button { padding: 3px 8px; font-size: .8rem; }
-  .options-row { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; }
-  .options-row .chk { display: flex; align-items: center; gap: 6px; color: var(--text); font-size: .9rem; }
-  .actions-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .rowbtns { display: flex; gap: 4px; }
+  .rowbtns button { padding: 3px 8px; font-size: .8rem; }
   #log {
     background: #020617; border: 1px solid var(--border); border-radius: 8px;
-    height: 260px; overflow-y: auto; padding: 10px; font-family: Consolas, monospace;
-    font-size: .82rem; line-height: 1.6; white-space: pre-wrap; direction: rtl;
+    height: 240px; overflow-y: auto; padding: 10px; font-family: Consolas, monospace;
+    font-size: .8rem; line-height: 1.55; white-space: pre-wrap; direction: rtl;
   }
   .lg-ok { color: var(--ok); } .lg-err { color: var(--err); } .lg-warn { color: var(--warn); } .lg-info { color: var(--accent); }
+  .lg-dim { color: var(--muted); }
   .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .75rem; }
   .badge.ok { background: #14532d; color: var(--ok); }
   .badge.err { background: #7f1d1d; color: var(--err); }
@@ -64,85 +76,173 @@
 </head>
 <body>
 <div class="container">
-  <h1>🧭 TidyBoxHub — الفرز حسب قواعد مخصصة</h1>
+  <h1>🧰 TidyBoxHub — منظومة إدارة وهندسة الملفات الذكية</h1>
   <div class="subtitle">
-    تعمل الأداة داخل متصفحك: يتم قراءة الملفات ونقلها <b>محليًا على جهازك مباشرة</b> — لا يتم رفع أي ملف إلى أي خادم.
-    يتطلب متصفح Chrome أو Edge حديثًا.
+    تعمل الأداة داخل متصفحك: تُقرأ الملفات وتُعالج <b>محليًا على جهازك مباشرة</b> — لا يُرفع أي ملف إلى أي خادم.
+    يتطلب Chrome أو Edge حديثًا. تبويب PDF يتطلب اتصالًا بالإنترنت لتحميل مكتبات المعالجة.
   </div>
 
-  <div class="panel">
-    <h2>١. اختر المجلد المطلوب فرزه</h2>
-    <div class="folder-row">
-      <button class="primary" id="pickBtn">📂 اختيار مجلد</button>
-      <span id="folderName">لم يتم اختيار مجلد</span>
-      <span id="scanInfo" class="hint"></span>
+  <nav class="tabs" id="tabsNav">
+    <button class="active" data-tab="dedup">🗑️ إزالة التكرارات</button>
+    <button data-tab="sort">📁 الفرز والتصنيف</button>
+    <button data-tab="rules">🧭 فرز حسب قواعد مخصصة</button>
+    <button data-tab="pdf">📄 معالجة PDF</button>
+    <button data-tab="cleanup">🧹 التنظيف والتسطيح</button>
+  </nav>
+
+  <section class="tabpane active" id="tab-dedup">
+    <div class="panel">
+      <h2>🗑️ إزالة الملفات المكررة</h2>
+      <div class="desc">فحص متعدد المراحل: الحجم ← بصمة سريعة (أول 8 كيلوبايت + الحجم) ← بصمة SHA-256 كاملة للمحتوى، للتأكد من التطابق 100% قبل حذف أي مكرر. يُحتفظ بأقصر مسار ويُحذف الباقي.</div>
+      <div class="folder-row">
+        <button class="primary" data-pick="dedup">📂 اختيار مجلد</button>
+        <span class="folder-name" id="folder-dedup">لم يتم اختيار مجلد</span>
+      </div>
+      <div class="options-row">
+        <label class="chk"><input type="checkbox" id="dedupRecursive" checked> تضمين المجلدات الفرعية</label>
+        <label class="chk"><input type="checkbox" id="dedupAutoEmpty" checked> حذف المجلدات الفارغة بعد الإزالة</label>
+      </div>
+      <div class="actions-row" style="margin-top:10px">
+        <button class="primary" id="dedupStart">🚀 بدء فحص وحذف المكررات</button>
+      </div>
     </div>
-    <div class="options-row" style="margin-top:10px">
-      <label class="chk"><input type="checkbox" id="recursive" checked> تضمين المجلدات الفرعية</label>
-      <label class="chk"><input type="checkbox" id="autoEmpty" checked> حذف المجلدات الفارغة بعد الفرز</label>
-      <span>
-        <label>الملفات غير المطابقة لأي قاعدة</label>
-        <select id="unmatched">
-          <option value="keep">إبقاؤها في مكانها</option>
-          <option value="other">نقلها إلى Other_Files</option>
-        </select>
-      </span>
+  </section>
+
+  <section class="tabpane" id="tab-sort">
+    <div class="panel">
+      <h2>📁 الفرز والتصنيف التلقائي</h2>
+      <div class="desc">تصنيف تلقائي داخل كل مجلد: الوثائق القانونية والهويات (Legal_and_IDs) وفق كلمات عربية معروفة، الوسائط والمسوح الضوئية (Media_and_Scans) وفق الامتدادات، والباقي في General_Files.</div>
+      <div class="folder-row">
+        <button class="primary" data-pick="sort">📂 اختيار مجلد</button>
+        <span class="folder-name" id="folder-sort">لم يتم اختيار مجلد</span>
+      </div>
+      <div class="options-row">
+        <label class="chk"><input type="checkbox" id="sortRecursive" checked> تضمين المجلدات الفرعية (جمع كل الملفات إلى مجلدات التصنيف في الجذر)</label>
+        <label class="chk"><input type="checkbox" id="sortAutoEmpty" checked> حذف المجلدات الفارغة بعد الفرز</label>
+      </div>
+      <div class="actions-row" style="margin-top:10px">
+        <button class="primary" id="sortStart">🚀 بدء الفرز والتصنيف الذكي</button>
+      </div>
     </div>
-  </div>
+  </section>
+
+  <section class="tabpane" id="tab-rules">
+    <div class="panel">
+      <h2>🧭 الفرز حسب قواعد مخصصة</h2>
+      <div class="desc">أنشئ قواعدك الخاصة: كلمات مفتاحية في الاسم، امتدادات، أو أجزاء من المسار. تُطبَّق القواعد بالترتيب من الأعلى إلى الأسفل وأول قاعدة تطابق الملف تحدد مجلد الهدف.</div>
+      <div class="folder-row">
+        <button class="primary" data-pick="rules">📂 اختيار مجلد</button>
+        <span class="folder-name" id="folder-rules">لم يتم اختيار مجلد</span>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>القواعد (بترتيب الأولوية)</h2>
+      <div class="editor-grid">
+        <div class="field">
+          <label>نوع القاعدة</label>
+          <select id="ruleType">
+            <option value="keyword">كلمات مفتاحية في الاسم</option>
+            <option value="ext">امتدادات الملفات</option>
+            <option value="path">جزء من المسار</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>القيم (مفصولة بفواصل)</label>
+          <input id="ruleValue" placeholder="مثال: عقد، هوية، حكم">
+        </div>
+        <div class="field">
+          <label>مجلد الهدف (يمكن أن يكون متداخلًا)</label>
+          <input id="ruleTarget" placeholder="مثال: Legal/Contracts">
+        </div>
+        <button id="addRule">➕ إضافة</button>
+        <button class="danger" id="clearRules">🧹 تفريغ</button>
+      </div>
+      <table id="rulesTable">
+        <thead><tr><th style="width:26%">نوع القاعدة</th><th>القيم</th><th style="width:22%">مجلد الهدف</th><th style="width:120px">أدوات</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="options-row">
+        <button id="saveRules">💾 حفظ القواعد (JSON)</button>
+        <button id="loadRules">📂 استيراد القواعد (JSON)</button>
+        <input type="file" id="rulesFile" accept=".json" hidden>
+        <span class="hint">مثال امتدادات: pdf, docx — مثال مسار: Downloads/2024</span>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="options-row" style="margin-top:0">
+        <label class="chk"><input type="checkbox" id="rulesRecursive" checked> تضمين المجلدات الفرعية</label>
+        <label class="chk"><input type="checkbox" id="rulesAutoEmpty" checked> حذف المجلدات الفارغة بعد الفرز</label>
+        <span>
+          <label>الملفات غير المطابقة لأي قاعدة</label>
+          <select id="unmatched">
+            <option value="keep">إبقاؤها في مكانها</option>
+            <option value="other">نقلها إلى Other_Files</option>
+          </select>
+        </span>
+      </div>
+      <div class="actions-row" style="margin-top:10px">
+        <button class="primary" id="rulesStart">🚀 بدء الفرز حسب القواعد</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="tabpane" id="tab-pdf">
+    <div class="panel">
+      <h2>📄 معالجة ملفات PDF</h2>
+      <div class="desc">دمج ملفات PDF لكل مجلد فرعي في ملف مجمع واحد (اسم_المجلد_مدمج.pdf)، أو استخراج النصوص من كل PDF إلى ملفات TXT نقية بجانبها. تتطلب اتصالًا بالإنترنت لتحميل مكتبات المعالجة.</div>
+      <div class="folder-row">
+        <button class="primary" data-pick="pdf">📂 اختيار مجلد</button>
+        <span class="folder-name" id="folder-pdf">لم يتم اختيار مجلد</span>
+      </div>
+      <div class="options-row">
+        <label class="chk"><input type="checkbox" id="pdfRecursive" checked> تضمين المجلدات الفرعية</label>
+        <label class="chk"><input type="checkbox" id="pdfAutoEmpty" checked> حذف المجلدات الفارغة بعد المعالجة</label>
+      </div>
+      <div class="actions-row" style="margin-top:10px">
+        <button class="primary" id="pdfMerge">🔗 دمج ملفات كل مجلد فرعي في PDF مجمع</button>
+        <button class="primary" id="pdfExtract">📝 استخراج النصوص إلى TXT</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="tabpane" id="tab-cleanup">
+    <div class="panel">
+      <h2>🧹 التنظيف والتسطيح</h2>
+      <div class="desc">تسطيح المجلدات: سحب كل الملفات المتشعبة في المجلدات الفرعية إلى المجلد الرئيسي (مع معالجة تعارض الأسماء)، أو حذف المجلدات الفرعية الفارغة المتداخلة.</div>
+      <div class="folder-row">
+        <button class="primary" data-pick="cleanup">📂 اختيار مجلد</button>
+        <span class="folder-name" id="folder-cleanup">لم يتم اختيار مجلد</span>
+      </div>
+      <div class="options-row">
+        <label class="chk"><input type="checkbox" id="cleanupAutoEmpty" checked> حذف المجلدات الفارغة بعد التسطيح</label>
+      </div>
+      <div class="actions-row" style="margin-top:10px">
+        <button class="primary" id="flattenStart">🚀 تسطيح المجلدات (سحب كل الملفات للخارج)</button>
+        <button id="cleanEmptyStart">🧹 حذف المجلدات الفرعية الفارغة</button>
+      </div>
+    </div>
+  </section>
 
   <div class="panel">
-    <h2>٢. القواعد (بترتيب الأولوية — أول قاعدة تطابق تحدد مجلد الهدف)</h2>
-    <div class="editor-grid">
-      <div class="field">
-        <label>نوع القاعدة</label>
-        <select id="ruleType">
-          <option value="keyword">كلمات مفتاحية في الاسم</option>
-          <option value="ext">امتدادات الملفات</option>
-          <option value="path">جزء من المسار</option>
-        </select>
-      </div>
-      <div class="field">
-        <label id="valueLabel">القيم (مفصولة بفواصل)</label>
-        <input id="ruleValue" placeholder="مثال: عقد، هوية، حكم">
-      </div>
-      <div class="field">
-        <label>مجلد الهدف (يمكن أن يكون متداخلًا)</label>
-        <input id="ruleTarget" placeholder="مثال: Legal/Contracts">
-      </div>
-      <button id="addRule">➕ إضافة</button>
-      <button class="danger" id="clearRules">🧹 تفريغ</button>
-    </div>
-    <table id="rulesTable">
-      <thead><tr><th style="width:26%">نوع القاعدة</th><th>القيم</th><th style="width:22%">مجلد الهدف</th><th style="width:120px">أدوات</th></tr></thead>
-      <tbody></tbody>
-    </table>
-    <div class="options-row" style="margin-top:10px">
-      <button id="saveRules">💾 حفظ القواعد (JSON)</button>
-      <button id="loadRules">📂 استيراد القواعد (JSON)</button>
-      <input type="file" id="rulesFile" accept=".json" hidden>
-      <span class="hint">مثال امتدادات: pdf, docx — مثال مسار: Downloads/2024</span>
-    </div>
-  </div>
-
-  <div class="panel">
-    <h2>٣. التشغيل</h2>
-    <div class="actions-row">
-      <button class="primary" id="startBtn">🚀 بدء الفرز</button>
-      <button id="stopBtn" disabled>⏹ إيقاف</button>
+    <h2>سجل العمليات المباشر</h2>
+    <div class="actions-row" style="margin-bottom:8px">
+      <button id="stopBtn" disabled>⏹ إيقاف العملية الحالية</button>
       <span id="status"></span>
     </div>
-  </div>
-
-  <div class="panel">
-    <h2>سجل العمليات</h2>
     <div id="log"></div>
   </div>
 </div>
 
 <script>
+pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+
 const $ = (id) => document.getElementById(id);
 const RULE_TYPES = { keyword: "كلمات مفتاحية في الاسم", ext: "امتدادات الملفات", path: "جزء من المسار" };
-let dirHandle = null, rules = [], running = false, stopFlag = false, scanned = 0;
+const LEGAL_KEYWORDS = ["حكم","طعن","قضية","استئناف","نقض","دعوى","عقد","هوية","جواز","توكيل","مذكرة"];
+const MEDIA_EXTS = new Set([".jpg",".jpeg",".png",".bmp",".tif",".tiff",".mp4",".mp3",".wav"]);
+
+const S = { dedup: {}, sort: {}, rules: {}, pdf: {}, cleanup: {} };
+let rules = [], running = false, stopFlag = false;
 
 function log(msg, cls = "lg-info") {
   const el = $("log");
@@ -155,36 +255,246 @@ function log(msg, cls = "lg-info") {
 function setStatus(html, badge = "") {
   $("status").innerHTML = badge ? `<span class="badge ${badge}">${html}</span>` : html;
 }
+$("tabsNav").addEventListener("click", (e) => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  document.querySelectorAll("#tabsNav button").forEach((b) => b.classList.toggle("active", b === btn));
+  document.querySelectorAll(".tabpane").forEach((p) => p.classList.toggle("active", p.id === "tab-" + btn.dataset.tab));
+});
 
-/* ---------- folder pick & scan ---------- */
-$("pickBtn").onclick = async () => {
-  if (!window.showDirectoryPicker) {
-    log("[!] متصفحك لا يدعم الوصول إلى المجلدات. استخدم Chrome أو Edge حديثًا.", "lg-err");
-    return;
-  }
-  try {
-    dirHandle = await window.showDirectoryPicker({ mode: "readwrite" });
-    $("folderName").textContent = "📁 " + dirHandle.name;
-    log("[+] تم اختيار المجلد: " + dirHandle.name);
-  } catch (e) { /* user cancelled */ }
-};
-
-async function* walk(dirHandle, prefix, recursive) {
+async function* walkFiles(dirHandle, prefix, recursive) {
   for await (const entry of dirHandle.values()) {
     if (stopFlag) return;
     const relPath = prefix ? prefix + "/" + entry.name : entry.name;
     if (entry.kind === "file") {
-      yield { file: entry, relPath };
+      yield { handle: entry, name: entry.name, relPath, parent: dirHandle };
     } else if (entry.kind === "directory" && recursive) {
-      yield* walk(entry, relPath, recursive);
+      yield* walkFiles(entry, relPath, recursive);
     }
   }
 }
+async function collectDirs(handle, prefix, out) {
+  for await (const entry of handle.values()) {
+    if (entry.kind === "directory") {
+      const rel = prefix ? prefix + "/" + entry.name : entry.name;
+      out.push({ handle: entry, parent: handle, name: entry.name, rel });
+      await collectDirs(entry, rel, out);
+    }
+  }
+}
+async function isEmpty(dirHandle) {
+  for await (const _ of dirHandle.values()) return false;
+  return true;
+}
+async function getDirNested(rootHandle, target) {
+  let cur = rootHandle;
+  for (const part of target.split("/").filter(Boolean)) {
+    cur = await cur.getDirectoryHandle(part, { create: true });
+  }
+  return cur;
+}
+async function removeEmptyDirs(rootHandle, keepPaths) {
+  let removed = 0;
+  const dirs = [];
+  await collectDirs(rootHandle, "", dirs);
+  dirs.sort((a, b) => b.rel.length - a.rel.length);
+  for (const d of dirs) {
+    if (stopFlag) break;
+    if (keepPaths && (keepPaths.has(d.rel) || [...keepPaths].some((k) => d.rel.startsWith(k + "/")))) continue;
+    if (await isEmpty(d.handle)) {
+      try { await d.parent.removeEntry(d.name); removed++; } catch (e) { /* ignore */ }
+    }
+  }
+  return removed;
+}
+function randSuffix() { return Math.random().toString(16).slice(2, 8); }
+function escapeHtml(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+async function moveWithCollision(fileHandle, name, destDir) {
+  let finalName = name;
+  try {
+    await destDir.getFileHandle(name);
+    const dot = name.lastIndexOf(".");
+    finalName = dot > 0 ? `${name.slice(0, dot)}_${randSuffix()}${name.slice(dot)}` : `${name}_${randSuffix()}`;
+    log(`[!] تعارض في الاسم: ${name} → ${finalName}`, "lg-warn");
+  } catch (e) { /* name free */ }
+  await fileHandle.move(destDir, finalName);
+}
 
-/* ---------- rules editor ---------- */
+document.querySelectorAll("[data-pick]").forEach((btn) => {
+  btn.onclick = async () => {
+    if (!window.showDirectoryPicker) {
+      log("[!] متصفحك لا يدعم الوصول إلى المجلدات. استخدم Chrome أو Edge حديثًا.", "lg-err");
+      return;
+    }
+    try {
+      const key = btn.dataset.pick;
+      S[key].dirHandle = await window.showDirectoryPicker({ mode: "readwrite" });
+      $("folder-" + key).textContent = "📁 " + S[key].dirHandle.name;
+      log(`[+] [${tabTitle(key)}] تم اختيار المجلد: ${S[key].dirHandle.name}`);
+    } catch (e) { /* cancelled */ }
+  };
+});
+function tabTitle(key) {
+  return { dedup: "التكرارات", sort: "التصنيف", rules: "القواعد", pdf: "PDF", cleanup: "التنظيف" }[key];
+}
+function checkRoot(key) {
+  if (!S[key].dirHandle) { log("[-] اختر مجلدًا أولًا.", "lg-err"); return null; }
+  return S[key].dirHandle;
+}
+
+async function runTask(fn) {
+  if (running) { log("[!] توجد عملية جارية بالفعل. انتظر انتهاءها أو اضغط إيقاف.", "lg-warn"); return; }
+  running = true; stopFlag = false;
+  $("stopBtn").disabled = false;
+  setStatus("جارٍ التنفيذ...", "");
+  try {
+    await fn();
+    if (!stopFlag) setStatus("اكتملت العملية ✓", "ok");
+  } catch (e) {
+    log("[!] خطأ غير متوقع: " + e.message, "lg-err");
+    setStatus("خطأ", "err");
+  } finally {
+    running = false;
+    $("stopBtn").disabled = true;
+    if (stopFlag) setStatus("تم الإيقاف", "err");
+  }
+}
+$("stopBtn").onclick = () => {
+  if (running) { stopFlag = true; log("[⏹] طُلب الإيقاف... سينتهي التنفيذ بأمان.", "lg-warn"); }
+};
+
+async function sha256Hex(buf) {
+  const d = await crypto.subtle.digest("SHA-256", buf);
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function partialHash(file) {
+  const headHex = await sha256Hex(await file.slice(0, 8192).arrayBuffer());
+  return sha256Hex(new TextEncoder().encode(headHex + ":" + file.size));
+}
+async function fullHash(file) {
+  const parts = [];
+  const CHUNK = 4 * 1024 * 1024;
+  for (let off = 0; off < file.size; off += CHUNK) {
+    if (stopFlag) return null;
+    parts.push(await sha256Hex(await file.slice(off, off + CHUNK).arrayBuffer()));
+  }
+  parts.push(String(file.size));
+  return sha256Hex(new TextEncoder().encode(parts.join("|")));
+}
+
+/* ================= 1. DEDUP ================= */
+$("dedupStart").onclick = () => runTask(workerDedup);
+async function workerDedup() {
+  const root = checkRoot("dedup");
+  if (!root) return;
+  const recursive = $("dedupRecursive").checked;
+  log(`[+] بدء فحص التكرارات في: ${root.name}`);
+
+  const sizeMap = new Map();
+  let count = 0;
+  for await (const f of walkFiles(root, "", recursive)) {
+    if (stopFlag) return log("[⏹] تم إيقاف العملية.", "lg-warn");
+    const file = await f.handle.getFile();
+    if (file.size > 0) {
+      if (!sizeMap.has(file.size)) sizeMap.set(file.size, []);
+      sizeMap.get(file.size).push(f);
+    }
+    count++;
+    if (count % 500 === 0) log(`[…] فحص الحجم: ${count} ملف حتى الآن`, "lg-dim");
+  }
+  log(`[✓] تم مسح ${count} ملف.`);
+  const candidates = [...sizeMap.values()].filter((g) => g.length > 1).flat();
+  sizeMap.clear();
+  if (!candidates.length) return log("[✓] لا توجد أي ملفات مكررة (لا يوجد ملفان بنفس الحجم).", "lg-ok");
+
+  log(`[…] البصمة السريعة لـ ${candidates.length} مرشح محتمل...`, "lg-dim");
+  const sampleMap = new Map();
+  for (const f of candidates) {
+    if (stopFlag) return log("[⏹] تم إيقاف العملية.", "lg-warn");
+    const h = await partialHash(await f.handle.getFile());
+    if (!sampleMap.has(h)) sampleMap.set(h, []);
+    sampleMap.get(h).push(f);
+  }
+  const fullCandidates = [...sampleMap.values()].filter((g) => g.length > 1).flat();
+  sampleMap.clear();
+  if (!fullCandidates.length) return log("[✓] لا توجد مكررات حقيقية (المرشحون اختلفوا في المحتوى).", "lg-ok");
+
+  log(`[…] البصمة الكاملة (SHA-256) لـ ${fullCandidates.length} ملف...`, "lg-dim");
+  const fullMap = new Map();
+  for (const f of fullCandidates) {
+    if (stopFlag) return log("[⏹] تم إيقاف العملية.", "lg-warn");
+    const h = await fullHash(await f.handle.getFile());
+    if (!h) break;
+    if (!fullMap.has(h)) fullMap.set(h, []);
+    fullMap.get(h).push(f);
+  }
+
+  let deleted = 0, reclaimed = 0;
+  for (const group of fullMap.values()) {
+    if (group.length < 2) continue;
+    group.sort((a, b) => (a.relPath.length - b.relPath.length) || a.relPath.localeCompare(b.relPath));
+    for (const dup of group.slice(1)) {
+      if (stopFlag) break;
+      try {
+        const file = await dup.handle.getFile();
+        await dup.parent.removeEntry(dup.name);
+        reclaimed += file.size; deleted++;
+        log(`[-] تم حذف المكرر: ${dup.relPath}`, "lg-dim");
+      } catch (e) { log(`[!] خطأ أثناء حذف ${dup.relPath}: ${e.message}`, "lg-err"); }
+    }
+  }
+  log(`[🎉] اكتملت إزالة التكرارات: تم حذف ${deleted} ملف، وتوفير ${(reclaimed / 1048576).toFixed(2)} ميغابايت.`, "lg-ok");
+
+  if ($("dedupAutoEmpty").checked && !stopFlag) {
+    const removed = await removeEmptyDirs(root, null);
+    if (removed) log(`[🧹] تم حذف ${removed} مجلد فارغ.`, "lg-ok");
+  }
+}
+
+/* ================= 2. SORT ================= */
+$("sortStart").onclick = () => runTask(workerSort);
+async function workerSort() {
+  const root = checkRoot("sort");
+  if (!root) return;
+  const recursive = $("sortRecursive").checked;
+  log(`[+] بدء الفرز والتصنيف في: ${root.name}`);
+
+  const destMap = new Map();
+  for (const name of ["Legal_and_IDs", "Media_and_Scans", "General_Files"]) {
+    destMap.set(name, await getDirNested(root, name));
+  }
+  const fixed = new Set(destMap.keys());
+  const [dirLegal, dirMedia, dirGeneral] = destMap.values();
+
+  let moved = 0;
+  for await (const f of walkFiles(root, "", recursive)) {
+    if (stopFlag) return log("[⏹] تم إيقاف العملية.", "lg-warn");
+    const parentRel = f.relPath.includes("/") ? f.relPath.slice(0, f.relPath.lastIndexOf("/")) : "";
+    if (fixed.has(parentRel)) continue;
+
+    const nameLower = f.name.toLowerCase();
+    const dot = nameLower.lastIndexOf(".");
+    const ext = dot >= 0 ? nameLower.slice(dot) : "";
+    let dest = dirGeneral;
+    if (LEGAL_KEYWORDS.some((k) => nameLower.includes(k))) dest = dirLegal;
+    else if (MEDIA_EXTS.has(ext) || nameLower.includes("scan") || nameLower.includes("صورة")) dest = dirMedia;
+
+    try {
+      await moveWithCollision(f.handle, f.name, dest);
+      moved++;
+    } catch (e) { log(`[!] خطأ في نقل ${f.name}: ${e.message}`, "lg-err"); }
+  }
+  log(`[✓] تم فرز ${moved} ملف بنجاح في: ${root.name}`, "lg-ok");
+
+  if ($("sortAutoEmpty").checked && !stopFlag) {
+    const removed = await removeEmptyDirs(root, fixed);
+    if (removed) log(`[🧹] تم حذف ${removed} مجلد فارغ بعد الفرز.`, "lg-ok");
+  }
+}
+
+/* ================= 3. RULES ================= */
 function valueHint() {
   const t = $("ruleType").value;
-  $("valueLabel").textContent = "القيم (مفصولة بفواصل)";
   $("ruleValue").placeholder =
     t === "keyword" ? "مثال: عقد، هوية، حكم" :
     t === "ext" ? "مثال: pdf, docx, jpg" : "مثال: Downloads/2024, قسم القانونية";
@@ -208,9 +518,6 @@ function renderRules() {
       </div></td>`;
     tbody.appendChild(tr);
   });
-}
-function escapeHtml(s) {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 $("rulesTable").addEventListener("click", (e) => {
   const btn = e.target.closest("button");
@@ -258,12 +565,9 @@ $("rulesFile").onchange = async () => {
   $("rulesFile").value = "";
 };
 
-/* ---------- matching (same logic as desktop app) ---------- */
 function compileValue(type, raw) {
   const tokens = raw.split(/[,،]/).map((t) => t.trim()).filter(Boolean);
-  if (type === "ext") {
-    return tokens.map((t) => (t.startsWith(".") ? t.toLowerCase() : "." + t.toLowerCase()));
-  }
+  if (type === "ext") return tokens.map((t) => (t.startsWith(".") ? t.toLowerCase() : "." + t.toLowerCase()));
   return tokens.map((t) => t.toLowerCase());
 }
 function matches(type, compiled, relPath) {
@@ -276,149 +580,186 @@ function matches(type, compiled, relPath) {
   return compiled.some((k) => name.includes(k));
 }
 
-/* ---------- helpers ---------- */
-async function getDirNested(rootHandle, target) {
-  let cur = rootHandle;
-  for (const part of target.split("/").filter(Boolean)) {
-    cur = await cur.getDirectoryHandle(part, { create: true });
-  }
-  return cur;
-}
-function randSuffix() {
-  return Math.random().toString(16).slice(2, 8);
-}
-
-/* ---------- sorting ---------- */
-$("startBtn").onclick = async () => {
-  if (running) return;
-  if (!dirHandle) return log("[-] اختر مجلدًا أولًا.", "lg-err");
+$("rulesStart").onclick = () => runTask(workerRules);
+async function workerRules() {
+  const root = checkRoot("rules");
+  if (!root) return;
   if (!rules.length) return log("[-] أضف قاعدة واحدة على الأقل.", "lg-err");
-  if (typeof dirHandle.values !== "function") return log("[-] المتصفح لا يدعم فحص المجلد.", "lg-err");
-
-  running = true; stopFlag = false;
-  $("startBtn").disabled = true; $("stopBtn").disabled = false;
-  setStatus("جارٍ الفرز...", "");
-  const recursive = $("recursive").checked;
-  const autoEmpty = $("autoEmpty").checked;
+  const recursive = $("rulesRecursive").checked;
   const toOther = $("unmatched").value === "other";
 
-  try {
-    log(`[+] بدء الفرز وفق ${rules.length} قاعدة في: ${dirHandle.name}`);
-    const compiledRules = rules.map((r) => ({ type: r.type, compiled: compileValue(r.type, r.value), target: r.target }));
-    for (const r of compiledRules) log(`    • ${RULE_TYPES[r.type]} → ${r.target}`);
+  log(`[+] بدء الفرز وفق ${rules.length} قاعدة في: ${root.name}`);
+  const compiledRules = rules.map((r) => ({ type: r.type, compiled: compileValue(r.type, r.value), target: r.target }));
+  for (const r of compiledRules) log(`    • ${RULE_TYPES[r.type]} → ${r.target}`);
 
-    const targetHandles = new Map();
-    let otherHandle = null;
-    if (toOther) {
-      otherHandle = await getDirNested(dirHandle, "Other_Files");
-      targetHandles.set("Other_Files", { handle: otherHandle, rel: "Other_Files" });
-    }
-
-    const files = [];
-    scanned = 0;
-    for await (const item of walk(dirHandle, "", recursive)) {
-      scanned++;
-      files.push(item);
-      if (scanned % 500 === 0) log(`[…] فحص: ${scanned} ملف حتى الآن`);
-    }
-    log(`[✓] تم مسح ${files.length} ملف.`);
-
-    let moved = 0;
-    for (const { file, relPath } of files) {
-      if (stopFlag) { log("[⏹] تم إيقاف العملية.", "lg-warn"); break; }
-      const parentRel = relPath.includes("/") ? relPath.slice(0, relPath.lastIndexOf("/")) : "";
-      const name = relPath.split("/").pop();
-
-      let destHandle = null, destRel = null;
-      for (const r of compiledRules) {
-        if (matches(r.type, r.compiled, relPath)) {
-          if (!targetHandles.has(r.target)) {
-            const h = await getDirNested(dirHandle, r.target);
-            targetHandles.set(r.target, { handle: h, rel: r.target });
-          }
-          destHandle = targetHandles.get(r.target).handle;
-          destRel = targetHandles.get(r.target).rel;
-          break;
-        }
-      }
-      if (!destHandle) {
-        if (!otherHandle) continue;
-        destHandle = otherHandle; destRel = "Other_Files";
-      }
-      if (parentRel === destRel) continue;
-
-      let finalName = name;
-      try {
-        await destHandle.getFileHandle(name);
-        const dot = name.lastIndexOf(".");
-        finalName = dot > 0
-          ? `${name.slice(0, dot)}_${randSuffix()}${name.slice(dot)}`
-          : `${name}_${randSuffix()}`;
-        log(`[!] تعارض في الاسم: ${name} → ${finalName}`, "lg-warn");
-      } catch (e) { /* name free */ }
-
-      try {
-        await file.move(destHandle, finalName);
-        moved++;
-        if (moved % 50 === 0) log(`[…] تم نقل ${moved} ملف حتى الآن`);
-      } catch (e) {
-        log(`[!] فشل نقل ${name}: ${e.message}`, "lg-err");
-      }
-    }
-
-    log(`[✓] تم فرز ${moved} ملف من أصل ${files.length}.`, "lg-ok");
-
-    if (autoEmpty && !stopFlag && dirHandle.removeEntry) {
-      let removed = 0;
-      const dirs = [];
-      await collectDirs(dirHandle, "", dirs);
-      dirs.sort((a, b) => b.rel.length - a.rel.length);
-      for (const d of dirs) {
-        if (stopFlag) break;
-        if (isTargetPath(d.rel, targetHandles)) continue;
-        if (await isEmpty(d.handle)) {
-          try { await d.parent.removeEntry(d.name); removed++; } catch (e) { /* ignore */ }
-        }
-      }
-      if (removed) log(`[🧹] تم حذف ${removed} مجلد فارغ.`, "lg-ok");
-    }
-
-    setStatus(stopFlag ? "تم الإيقاف" : "اكتمل الفرز ✓", stopFlag ? "err" : "ok");
-    log("[🎉] اكتملت العملية.", "lg-ok");
-  } catch (e) {
-    log("[!] خطأ غير متوقع: " + e.message, "lg-err");
-    setStatus("خطأ", "err");
-  } finally {
-    running = false;
-    $("startBtn").disabled = false; $("stopBtn").disabled = true;
+  const targetHandles = new Map();
+  let otherHandle = null;
+  if (toOther) {
+    otherHandle = await getDirNested(root, "Other_Files");
+    targetHandles.set("Other_Files", otherHandle);
   }
-};
 
-$("stopBtn").onclick = () => {
-  if (running) { stopFlag = true; log("[⏹] طُلب الإيقاف...", "lg-warn"); }
-};
+  let moved = 0;
+  for await (const f of walkFiles(root, "", recursive)) {
+    if (stopFlag) return log("[⏹] تم إيقاف العملية.", "lg-warn");
+    const parentRel = f.relPath.includes("/") ? f.relPath.slice(0, f.relPath.lastIndexOf("/")) : "";
 
-async function collectDirs(handle, prefix, out) {
-  for await (const entry of handle.values()) {
-    if (entry.kind === "directory") {
-      const rel = prefix ? prefix + "/" + entry.name : entry.name;
-      out.push({ handle: entry, parent: handle, name: entry.name, rel });
-      await collectDirs(entry, rel, out);
+    let destHandle = null, destRel = null;
+    for (const r of compiledRules) {
+      if (matches(r.type, r.compiled, f.relPath)) {
+        if (!targetHandles.has(r.target)) {
+          targetHandles.set(r.target, await getDirNested(root, r.target));
+        }
+        destHandle = targetHandles.get(r.target);
+        destRel = r.target;
+        break;
+      }
     }
+    if (!destHandle) {
+      if (!otherHandle) continue;
+      destHandle = otherHandle; destRel = "Other_Files";
+    }
+    if (parentRel === destRel) continue;
+
+    try {
+      await moveWithCollision(f.handle, f.name, destHandle);
+      moved++;
+      if (moved % 50 === 0) log(`[…] تم نقل ${moved} ملف حتى الآن`, "lg-dim");
+    } catch (e) { log(`[!] فشل نقل ${f.name}: ${e.message}`, "lg-err"); }
+  }
+  log(`[✓] تم فرز ${moved} ملف وفق القواعد في: ${root.name}`, "lg-ok");
+
+  if ($("rulesAutoEmpty").checked && !stopFlag) {
+    const removed = await removeEmptyDirs(root, new Set(targetHandles.keys()));
+    if (removed) log(`[🧹] تم حذف ${removed} مجلد فارغ بعد الفرز.`, "lg-ok");
   }
 }
-function isTargetPath(rel, targetHandles) {
-  for (const t of targetHandles.values()) {
-    if (rel === t.rel || rel.startsWith(t.rel + "/")) return true;
+
+/* ================= 4. PDF ================= */
+function checkPdfLibs() {
+  if (typeof PDFLib === "undefined" || typeof pdfjsLib === "undefined") {
+    log("[!] لم تُحمَّل مكتبات PDF. تحقق من اتصالك بالإنترنت ثم أعد تحميل الصفحة.", "lg-err");
+    return false;
   }
-  return false;
-}
-async function isEmpty(dirHandle) {
-  for await (const _ of dirHandle.values()) return false;
   return true;
 }
+$("pdfMerge").onclick = () => runTask(workerPdfMerge);
+async function workerPdfMerge() {
+  if (!checkPdfLibs()) return;
+  const root = checkRoot("pdf");
+  if (!root) return;
+  const recursive = $("pdfRecursive").checked;
+  log(`[+] بدء فحص ودمج ملفات PDF داخل: ${root.name}`);
 
-log("[i] مرحبًا بك في TidyBoxHub — اختر مجلدًا، أضف قواعدك، ثم اضغط بدء الفرز.");
+  const dirs = [{ handle: root, rel: "" }];
+  if (recursive) await collectDirs(root, "", dirs);
+
+  let mergedCount = 0;
+  for (const d of dirs) {
+    if (stopFlag) return log("[⏹] تم إيقاف العملية.", "lg-warn");
+    const pdfs = [];
+    for await (const entry of d.handle.values()) {
+      if (entry.kind === "file" && entry.name.toLowerCase().endsWith(".pdf") && !entry.name.endsWith("_مدمج.pdf")) {
+        pdfs.push(entry);
+      }
+    }
+    if (pdfs.length < 2) continue;
+    pdfs.sort((a, b) => a.name.localeCompare(b.name));
+    const merged = await PDFLib.PDFDocument.create();
+    for (const p of pdfs) {
+      try {
+        const doc = await PDFLib.PDFDocument.load(await p.getFile().then((x) => x.arrayBuffer()));
+        (await merged.copyPages(doc, doc.getPageIndices())).forEach((pg) => merged.addPage(pg));
+      } catch (e) { log(`[!] خطأ في ضم ${p.name}: ${e.message}`, "lg-err"); }
+    }
+    const outName = `${d.handle.name}_مدمج.pdf`;
+    const outBytes = await merged.save();
+    const fh = await d.handle.getFileHandle(outName, { create: true });
+    const w = await fh.createWritable();
+    await w.write(outBytes);
+    await w.close();
+    mergedCount++;
+    log(`[✓] تم إنشاء ملف مجمع: ${outName} (${pdfs.length} ملفات)`, "lg-ok");
+  }
+  log(`[🎉] اكتملت عملية الدمج: ${mergedCount} ملف مجمع.`, "lg-ok");
+
+  if ($("pdfAutoEmpty").checked && !stopFlag) {
+    const removed = await removeEmptyDirs(root, null);
+    if (removed) log(`[🧹] تم حذف ${removed} مجلد فارغ.`, "lg-ok");
+  }
+}
+
+$("pdfExtract").onclick = () => runTask(workerPdfExtract);
+async function workerPdfExtract() {
+  if (!checkPdfLibs()) return;
+  const root = checkRoot("pdf");
+  if (!root) return;
+  const recursive = $("pdfRecursive").checked;
+  log(`[+] بدء استخراج النصوص من ملفات PDF في: ${root.name}`);
+
+  let converted = 0;
+  for await (const f of walkFiles(root, "", recursive)) {
+    if (stopFlag) return log("[⏹] تم إيقاف العملية.", "lg-warn");
+    if (!f.name.toLowerCase().endsWith(".pdf")) continue;
+    try {
+      const text = [];
+      const pdf = await pdfjsLib.getDocument({ data: await f.handle.getFile().then((x) => x.arrayBuffer()) }).promise;
+      for (let p = 1; p <= pdf.numPages; p++) {
+        const page = await pdf.getPage(p);
+        const tc = await page.getTextContent();
+        text.push(tc.items.map((i) => i.str).join(" "));
+      }
+      const txtName = f.name.replace(/\.pdf$/i, "") + ".txt";
+      const fh = await f.parent.getFileHandle(txtName, { create: true });
+      const w = await fh.createWritable();
+      await w.write(text.join("\n"));
+      await w.close();
+      converted++;
+      if (converted % 10 === 0) log(`[…] تم تحويل ${converted} ملف حتى الآن`, "lg-dim");
+    } catch (e) { log(`[!] تعذر تحويل ${f.name}: ${e.message}`, "lg-err"); }
+  }
+  log(`[✓] اكتمل استخراج النصوص: تم تحويل ${converted} ملف PDF إلى TXT.`, "lg-ok");
+
+  if ($("pdfAutoEmpty").checked && !stopFlag) {
+    const removed = await removeEmptyDirs(root, null);
+    if (removed) log(`[🧹] تم حذف ${removed} مجلد فارغ.`, "lg-ok");
+  }
+}
+
+/* ================= 5. CLEANUP ================= */
+$("flattenStart").onclick = () => runTask(workerFlatten);
+async function workerFlatten() {
+  const root = checkRoot("cleanup");
+  if (!root) return;
+  log(`[+] بدء تسطيح المجلدات الفرعية إلى: ${root.name}`);
+
+  let moved = 0;
+  for await (const f of walkFiles(root, "", true)) {
+    if (stopFlag) return log("[⏹] تم إيقاف العملية.", "lg-warn");
+    if (!f.relPath.includes("/")) continue;
+    try {
+      await moveWithCollision(f.handle, f.name, root);
+      moved++;
+    } catch (e) { log(`[!] خطأ في نقل ${f.name}: ${e.message}`, "lg-err"); }
+  }
+  log(`[✓] تم تسطيح ونقل ${moved} ملف بنجاح في: ${root.name}`, "lg-ok");
+
+  if ($("cleanupAutoEmpty").checked && !stopFlag) {
+    const removed = await removeEmptyDirs(root, null);
+    if (removed) log(`[🧹] تم حذف ${removed} مجلد فارغ بعد التسطيح.`, "lg-ok");
+  }
+}
+
+$("cleanEmptyStart").onclick = () => runTask(workerCleanEmpty);
+async function workerCleanEmpty() {
+  const root = checkRoot("cleanup");
+  if (!root) return;
+  log(`[+] بدء فحص وحذف المجلدات الفارغة في: ${root.name}`);
+  const removed = await removeEmptyDirs(root, null);
+  log(`[✓] تم حذف ${removed} مجلد فارغ.`, "lg-ok");
+}
+
+log("[i] مرحبًا بك في TidyBoxHub — اختر تبويبًا، حدد مجلدًا، ثم اضغط زر البدء.");
 if (!window.showDirectoryPicker) {
   log("[!] تنبيه: هذا المتصفح لا يدعم الوصول إلى المجلدات المحلية. افتح الصفحة في Chrome أو Edge.", "lg-err");
 }

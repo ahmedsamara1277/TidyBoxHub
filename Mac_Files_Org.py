@@ -2,6 +2,7 @@ import os
 import gc
 import json
 import shutil
+from datetime import datetime
 import hashlib
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -19,6 +20,41 @@ except ImportError:
 RULE_TYPES = ("كلمات مفتاحية في الاسم", "امتدادات الملفات", "جزء من المسار")
 UNMATCHED_KEEP = "إبقاء الملفات غير المطابقة في مكانها"
 UNMATCHED_OTHER = "نقل الملفات غير المطابقة إلى مجلد Other_Files"
+
+# ---------------------------------------------------------------------------
+# طبقة الأمان الموحدة: سلة أمان + حماية ملفات النظام (نفس المبدأ في كل النسخ)
+# ---------------------------------------------------------------------------
+TRASH_NAME = "TidyBoxHub_SafeTrash"
+SYSTEM_DIR_NAMES = {
+    "$recycle.bin", "system volume information", "lost.dir", ".trash",
+    ".trashes", ".spotlight-v100", ".fseventsd", ".thumbnails",
+    ".android_secure", "proc", "sys", "dev", "cores",
+}
+
+
+def is_system_path(path):
+    """حماية الملفات النظامية: لا يلمس التطبيق هذه المسارات أبدًا (مبدأنا الأول والأخير)."""
+    p = str(path).replace("\\", "/").strip("/").lower()
+    parts = [s for s in p.split("/") if s]
+    if not parts:
+        return True
+    if any(seg in SYSTEM_DIR_NAMES for seg in parts):
+        return True
+    if any(seg == "android" and nxt in ("data", "obb") for seg, nxt in zip(parts, parts[1:])):
+        return True
+    if parts[0].endswith(":") and len(parts) > 1 and parts[1] in (
+        "windows", "program files", "program files (x86)", "programdata",
+    ):
+        return True
+    if parts[0] in ("system", "library", "private", "usr", "bin", "sbin", "etc", "volumes"):
+        return True
+    if "appdata" in parts:
+        return True
+    return False
+
+
+def is_trash_dir(path):
+    return os.path.basename(str(path).rstrip("/\\")).lower() == TRASH_NAME.lower()
 
 
 # =========================================================================
@@ -150,6 +186,10 @@ class DataEngineeringApp(tk.Tk):
         self.notebook.add(self.tab_sort, text=" 📂 الفرز والتصنيف ")
         self.setup_sort_tab()
 
+        self.tab_rules = ttk.Frame(self.notebook, padding=15)
+        self.notebook.add(self.tab_rules, text=" 🧭 فرز حسب قواعد مخصصة ")
+        self.setup_rules_tab()
+
         self.tab_pdf = ttk.Frame(self.notebook, padding=15)
         self.notebook.add(self.tab_pdf, text=" 📄 معالجة الـ PDF ")
         self.setup_pdf_tab()
@@ -158,9 +198,9 @@ class DataEngineeringApp(tk.Tk):
         self.notebook.add(self.tab_cleanup, text=" 🧹 التنظيف والتسطيح ")
         self.setup_cleanup_tab()
 
-        self.tab_rules = ttk.Frame(self.notebook, padding=15)
-        self.notebook.add(self.tab_rules, text=" 🧭 فرز حسب قواعد مخصصة ")
-        self.setup_rules_tab()
+        self.tab_restore = ttk.Frame(self.notebook, padding=15)
+        self.notebook.add(self.tab_restore, text=" ↩️ سلة الأمان والاسترجاع ")
+        self.setup_restore_tab()
 
     def create_console(self):
         console_frame = ttk.LabelFrame(self, text="سجل العمليات المباشر (Console Log)", padding=5)
@@ -228,6 +268,8 @@ class DataEngineeringApp(tk.Tk):
                             if entry.is_symlink():
                                 continue
                             if entry.is_dir(follow_symlinks=False):
+                                if is_system_path(entry.path) or is_trash_dir(entry.path):
+                                    continue
                                 stack.append(entry.path)
                             elif entry.is_file(follow_symlinks=False):
                                 yield entry.path
@@ -281,7 +323,7 @@ class DataEngineeringApp(tk.Tk):
         return results
 
     def _delete_empty_dirs(self, target_dir, keep=()):
-        """حذف كل المجلدات الفارغة الفرعية (بما فيها المتداخلة) مع دعم الإيقاف."""
+        """حذف كل المجلدات الفارغة الفرعية (بما فيها المتداخلة) مع دعم الإيقاف. لا يلمس سلة الأمان أو مجلدات النظام."""
         deleted = 0
         keep_abs = {os.path.abspath(k) for k in keep}
         for root, dirs, files in os.walk(target_dir, topdown=False):
@@ -291,6 +333,10 @@ class DataEngineeringApp(tk.Tk):
                 break
             try:
                 if os.path.abspath(root) in keep_abs:
+                    continue
+                if is_system_path(root) or any(
+                    seg.lower() == TRASH_NAME.lower() for seg in os.path.normpath(root).split(os.sep)
+                ):
                     continue
                 if not os.listdir(root):
                     os.rmdir(root)
@@ -307,6 +353,171 @@ class DataEngineeringApp(tk.Tk):
                 removed += self._delete_empty_dirs(r)
             if removed:
                 self.log(f"[🧹] تم حذف {removed} مجلد فارغ بعد اكتمال العملية.")
+
+    def _root_for(self, path, roots):
+        """يجد الجذر الأولي الذي يحتوي المسار (أطول مطابقة)."""
+        best = roots[0]
+        for r in roots:
+            if path == r or path.startswith(r + os.sep):
+                if len(r) > len(best):
+                    best = r
+        return best
+
+    def _move_to_trash(self, src, root, batch_dir):
+        """نقل الملف إلى سلة الأمام مع حفظ بنية المجلدات الأصلية ليمكن استرجاعه حرفيًا."""
+        os.makedirs(batch_dir, exist_ok=True)
+        rel = os.path.relpath(src, root)
+        dest = os.path.join(batch_dir, rel)
+        n = 2
+        while os.path.exists(dest):
+            dest = os.path.join(batch_dir, rel + f"__{n}")
+            n += 1
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        shutil.move(src, dest)
+        return dest
+
+    # =========================================================================
+    # 6. تبويب سلة الأمان والاسترجاع (Safe Trash & Restore)
+    # =========================================================================
+    def setup_restore_tab(self):
+        desc = ttk.Label(
+            self.tab_restore,
+            text=f"كل ملاف مكرر يُنقل إلى سلة الأمان ({TRASH_NAME}) داخل المجلد المعني بدلًا من حذفه نهائيًا. اختر المجلد ثم استرجع أي عملية بمكانها الأصلي بالضبط.",
+            wraplength=780
+        )
+        desc.pack(anchor="ne", pady=5)
+
+        pick_row = ttk.Frame(self.tab_restore)
+        pick_row.pack(fill=tk.X, pady=8)
+        ttk.Button(pick_row, text="📁 اختيار مجلد لفحص سلة الأمان", command=self.pick_restore_root).pack(side=tk.RIGHT, padx=4)
+        self.restore_root_label = ttk.Label(pick_row, text="المجلد: (لم يتم الاختيار)", foreground="#1e3d59")
+        self.restore_root_label.pack(side=tk.RIGHT, padx=8)
+
+        btn_row = ttk.Frame(self.tab_restore)
+        btn_row.pack(fill=tk.X, pady=5)
+        ttk.Button(btn_row, text="🔄 تحديث القائمة", command=lambda: self.run_in_thread(self.worker_list_trash)).pack(side=tk.RIGHT, padx=3)
+        ttk.Button(btn_row, text="↩️ استرجاع العملية المحددة", command=lambda: self.run_in_thread(self.worker_restore_selected)).pack(side=tk.RIGHT, padx=3)
+        ttk.Button(btn_row, text="↩️ استرجاع جميع العمليات", command=lambda: self.run_in_thread(self.worker_restore_all)).pack(side=tk.RIGHT, padx=3)
+        ttk.Button(btn_row, text="🗑️ حذف نهائي للعملية المحددة", command=lambda: self.run_in_thread(self.worker_purge_selected)).pack(side=tk.RIGHT, padx=3)
+
+        cols = ("batch", "files", "path")
+        self.trash_tree = ttk.Treeview(self.tab_restore, columns=cols, show="headings", height=12)
+        self.trash_tree.heading("batch", text="العملية (التاريخ والوقت)")
+        self.trash_tree.heading("files", text="عدد الملفات")
+        self.trash_tree.heading("path", text="المسار")
+        self.trash_tree.column("batch", width=220, anchor="e")
+        self.trash_tree.column("files", width=90, anchor="center")
+        self.trash_tree.column("path", width=380, anchor="e")
+        self.trash_tree.pack(fill=tk.BOTH, expand=True, pady=8)
+
+    def pick_restore_root(self):
+        folder = filedialog.askdirectory(title="اختر المجلد الذي يحتوي سلة الأمان")
+        if folder:
+            self.restore_root = folder
+            self.restore_root_label.configure(text=f"المجلد: {folder}")
+
+    def _get_restore_root(self):
+        root = getattr(self, "restore_root", "")
+        if not root or not os.path.isdir(root):
+            self.log("[-] اختر مجلدًا صالحًا أولًا لفحص سلة الأمان.")
+            return None
+        return root
+
+    def _count_files(self, path):
+        total = 0
+        for _r, _d, files in os.walk(path):
+            total += len(files)
+        return total
+
+    def _fill_trash_tree(self, items):
+        for item in self.trash_tree.get_children():
+            self.trash_tree.delete(item)
+        for values in items:
+            self.trash_tree.insert("", tk.END, values=values)
+
+    def worker_list_trash(self):
+        root = self._get_restore_root()
+        if not root:
+            return
+        trash_dir = os.path.join(root, TRASH_NAME)
+        items = []
+        if os.path.isdir(trash_dir):
+            for batch in sorted(os.listdir(trash_dir)):
+                batch_dir = os.path.join(trash_dir, batch)
+                if os.path.isdir(batch_dir):
+                    items.append((batch, self._count_files(batch_dir), batch_dir))
+            self.log(f"[✓] تم عرض {len(items)} عملية في سلة الأمان داخل: {root}")
+        else:
+            self.log(f"[✓] لا توجد سلة أمان داخل: {root}")
+        self.after(0, lambda: self._fill_trash_tree(items))
+
+    def _restore_batch(self, batch_dir):
+        """استرجاع ملفات أحدة عملية إلى مكانها الأصلي (الجذر = المجلد الأب لـ TRASH_NAME)."""
+        root = os.path.dirname(os.path.dirname(batch_dir))
+        restored = 0
+        for base, dirs, files in os.walk(batch_dir):
+            if self.stop_event.is_set():
+                break
+            for fname in files:
+                if fname == "manifest.tsv":
+                    continue
+                src = os.path.join(base, fname)
+                rel = os.path.relpath(src, batch_dir)
+                target = os.path.join(root, rel)
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                n = 2
+                while os.path.exists(target):
+                    target = os.path.join(root, rel + f"__مسترجع{n}")
+                    n += 1
+                try:
+                    shutil.move(src, target)
+                    restored += 1
+                except OSError as e:
+                    self.log(f"[!] تعذّر استرجاع {rel}: {e}")
+        if restored:
+            shutil.rmtree(batch_dir, ignore_errors=True)
+        return restored
+
+    def _selected_batch(self):
+        sel = self.trash_tree.selection()
+        if not sel:
+            self.log("[-] حدد عملية من القائمة أولًا.")
+            return None
+        return self.trash_tree.item(sel[0])["values"][2]
+
+    def worker_restore_selected(self):
+        batch_dir = self._selected_batch()
+        if not batch_dir:
+            return
+        count = self._restore_batch(str(batch_dir))
+        self.log(f"[↩️] تم استرجاع {count} ملف إلى مكانها الأصلي.")
+        self.worker_list_trash()
+
+    def worker_restore_all(self):
+        root = self._get_restore_root()
+        if not root:
+            return
+        trash_dir = os.path.join(root, TRASH_NAME)
+        if not os.path.isdir(trash_dir):
+            self.log(f"[✓] لا توجد سلة أمان داخل: {root}")
+            return
+        total = 0
+        for batch in sorted(os.listdir(trash_dir)):
+            batch_dir = os.path.join(trash_dir, batch)
+            if os.path.isdir(batch_dir):
+                total += self._restore_batch(batch_dir)
+        self.log(f"[↩️] اكتمل الاسترجاع: {total} ملف رُجع إلى مكانه الأصلي.")
+        self.worker_list_trash()
+
+    def worker_purge_selected(self):
+        batch_dir = self._selected_batch()
+        if not batch_dir:
+            return
+        if not messagebox.askyesno("تأكيد الحذف النهائي", "هل تريد حذف ملفات هذه العملية نهائيًا؟ لا يمكن التراجع بعدها."):
+            return
+        shutil.rmtree(str(batch_dir), ignore_errors=True)
+        self.log(f"[🗑️] تم الحذف النهائي للعملية.")
+        self.worker_list_trash()
 
     # =========================================================================
     # 1. تبويب إزالة التكرارات (Deduplication)
@@ -348,7 +559,7 @@ class DataEngineeringApp(tk.Tk):
 
         ttk.Button(
             self.tab_dedup,
-            text="🚀 بدء فحص وحذف المكررات من كل المجلدات المحددة",
+            text="🚀 بدء إزالة المكررات — إلى سلة الأمان (من كل المجلدات المحددة)",
             command=lambda: self.run_in_thread(self.worker_dedup)
         ).pack(anchor="e", pady=10)
 
@@ -421,6 +632,8 @@ class DataEngineeringApp(tk.Tk):
 
         deleted_count = 0
         reclaimed_bytes = 0
+        batch_stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        trash_by_root = {}
         for h, paths in full_map.items():
             if len(paths) > 1:
                 paths.sort(key=lambda x: (len(x), x))
@@ -429,15 +642,22 @@ class DataEngineeringApp(tk.Tk):
                         break
                     try:
                         sz = os.path.getsize(dup)
-                        os.remove(dup)
-                        reclaimed_bytes += sz
-                        deleted_count += 1
-                        self.log(f"[-] تم حذف المكرر: {os.path.basename(dup)}")
+                        root = self._root_for(dup, roots)
+                        if root not in trash_by_root:
+                            trash_by_root[root] = os.path.join(root, TRASH_NAME, batch_stamp)
+                        dest = self._move_to_trash(dup, root, trash_by_root[root])
+                        if dest:
+                            with open(os.path.join(trash_by_root[root], "manifest.tsv"), "a", encoding="utf-8") as mf:
+                                mf.write(os.path.relpath(dest, trash_by_root[root]) + "\n")
+                            reclaimed_bytes += sz
+                            deleted_count += 1
+                            self.log(f"[-] نُقل المكرر إلى سلة الأمان: {os.path.basename(dup)}")
                     except OSError as e:
-                        self.log(f"[!] خطأ أثناء حذف {dup}: {e}")
+                        self.log(f"[!] خطأ أثناء نقل {dup}: {e}")
 
         saved_mb = reclaimed_bytes / (1024 * 1024)
-        self.log(f"[🎉] اكتملت إزالة التكرارات: تم حذف {deleted_count} ملف مكرر، وتوفير {saved_mb:.2f} ميجابايت.")
+        self.log(f"[🎉] اكتملت إزالة التكرارات: تم نقل {deleted_count} ملف مكرر إلى سلة الأمان (قابل للاسترجاع)، وتوفير {saved_mb:.2f} ميغابايت.")
+        self.log(f"[↩️] للاسترجاع: تبويب 'سلة الأمان والاسترجاع' — الملفات محفوظة في مجلد {TRASH_NAME} داخل كل مجلد من المجلدات المختارة.")
 
         # حذف المجلدات الفارغة تلقائيًا إذا اختار المستخدم ذلك
         self._auto_empty_after(roots, self.dedup_auto_empty_var)

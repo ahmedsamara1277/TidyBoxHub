@@ -15,29 +15,44 @@ jobs:
         include:
           - os: windows-latest
             name: TidyBoxHub-Windows
-            build: pyinstaller --onefile --windowed --name TidyBoxHub Mac_Files_Org.py
             artifact: dist/TidyBoxHub.exe
           - os: macos-latest
             name: TidyBoxHub-macOS
-            build: pyinstaller --windowed --name TidyBoxHub Mac_Files_Org.py
             dmg: true
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
+        if: runner.os == 'Windows'
         with:
           python-version: "3.11"
 
-      - name: Ensure tkinter is available (macOS)
+      - name: Install universal2 Python (macOS)
         if: runner.os == 'macOS'
         run: |
-          python3 -c "import tkinter" 2>/dev/null || brew install python-tk@3.11
+          curl -L -o /tmp/python.pkg https://www.python.org/ftp/python/3.11.9/python-3.11.9-macos11.pkg
+          sudo installer -pkg /tmp/python.pkg -target /
+          /Library/Frameworks/Python.framework/Versions/3.11/bin/python3.11 --version
 
-      - run: pip install pyinstaller
+      - name: Install PyInstaller
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            /Library/Frameworks/Python.framework/Versions/3.11/bin/python3.11 -m pip install --upgrade pip pyinstaller
+          else
+            pip install pyinstaller
+          fi
 
-      - name: Build
-        run: ${{ matrix.build }}
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        run: pyinstaller --onefile --windowed --name TidyBoxHub Mac_Files_Org.py
+
+      - name: Build universal2 app (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          /Library/Frameworks/Python.framework/Versions/3.11/bin/python3.11 -m PyInstaller \
+            --windowed --target-architecture universal2 --name TidyBoxHub Mac_Files_Org.py
+          lipo -archs dist/TidyBoxHub.app/Contents/MacOS/TidyBoxHub
 
       - name: Package macOS DMG
         if: matrix.dmg

@@ -30,7 +30,7 @@
 |---|---|---|
 | 🥚 أندرويد (APK) | تبويب Actions → Build Android APK → TidyBoxHub-Android | متصفح مجلدات داخل التطبيق مع زر اختيار الكل، بعد منح صلاحية «الوصول لكل الملفات» مرة واحدة. ثبّته بتفعيل "مصادر غير معروفة" |
 | 🪟 ويندوز (.exe) | Actions → Build Desktop Apps → TidyBoxHub-Windows | ملف واحد قابل للتشغيل مباشرة؛ قد تظهر لافتة Windows SmartScreen — اضغط "تشغيل على أي حال" |
-| 🍎 macOS (.dmg) | Actions → Build Desktop Apps → TidyBoxHub-macOS | غير موقّع؛ أول تشغيل: زر أيمن على التطبيق → Open |
+| 🍎 macOS (.dmg) | Actions → Build Desktop Apps → TidyBoxHub-macOS | نسخة universal2 تعمل على Intel و Apple Silicon وماك 10.13+ وما بعده. غير موقّع؛ أول تشغيل: زر أيمن على التطبيق → Open |
 
 للتنزيل: افتح تبويب **Actions** في المستودع، اختر أحدث تشغيل نجح، انزل إلى قسم **Artifacts** واضغط على اسم النسخة.
 

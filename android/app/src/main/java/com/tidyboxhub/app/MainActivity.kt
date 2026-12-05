@@ -2,6 +2,7 @@ package com.tidyboxhub.app
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -45,6 +46,12 @@ class MainActivity : Activity() {
         )
         val MEDIA_EXTS = setOf("jpg", "jpeg", "png", "bmp", "tif", "tiff", "mp4", "mp3", "wav")
         val SCAN_WORDS = listOf("scan", "صورة")
+        const val TRASH_NAME = "TidyBoxHub_SafeTrash"
+        val SYSTEM_DIRS = setOf(
+            "\$recycle.bin", "system volume information", "lost.dir", ".trash", ".trashes",
+            ".spotlight-v100", ".fseventsd", ".thumbnails", ".android_secure", "appdata",
+            "proc", "sys", "dev", "cores"
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,10 +70,22 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.selectAllBtn).setOnClickListener { setAllVisible(true) }
         findViewById<Button>(R.id.clearSelBtn).setOnClickListener { setAllVisible(false) }
         findViewById<Button>(R.id.upBtn).setOnClickListener { goUp() }
-        findViewById<Button>(R.id.sortBtn).setOnClickListener { runTask { sortFixed(it) } }
-        findViewById<Button>(R.id.rulesBtn).setOnClickListener { runTask { rulesSort(it) } }
-        findViewById<Button>(R.id.dedupBtn).setOnClickListener { runTask { dedup(it) } }
-        findViewById<Button>(R.id.emptyBtn).setOnClickListener { runTask { removeEmpty(it) } }
+        findViewById<Button>(R.id.dedupBtn).setOnClickListener {
+            confirmThen("إزالة المكررات", "سيتم نقل الملفات المكررة إلى سلة الأمان (قابلة للاسترجاع). هل تريد البدء؟") { runTask { dedup(it) } }
+        }
+        findViewById<Button>(R.id.sortBtn).setOnClickListener {
+            confirmThen("الفرز والتصنيف", "سيتم تصنيف الملفات ونقلها إلى مجلدات حسب النوع. هل تريد البدء؟") { runTask { sortFixed(it) } }
+        }
+        findViewById<Button>(R.id.rulesBtn).setOnClickListener {
+            confirmThen("فرز وفق القواعد", "سيتم نقل الملفات وفق القواعد المدخلة. هل تريد البدء؟") { runTask { rulesSort(it) } }
+        }
+        findViewById<Button>(R.id.emptyBtn).setOnClickListener {
+            confirmThen("حذف المجلدات الفارغة", "سيتم حذف المجلدات الفارغة فقط (لا يُحذف أي ملف). هل تريد البدء؟") { runTask { removeEmpty(it) } }
+        }
+        findViewById<Button>(R.id.restoreBtn).setOnClickListener { runTask { restoreTrash(it) } }
+        findViewById<Button>(R.id.purgeBtn).setOnClickListener {
+            confirmThen("حذف نهائي", "سيتم حذف جميع ملفات سلة الأمان في المجلدات المحددة نهائيًا ولا يمكن التراجع! هل أنت متأكد؟") { runTask { purgeTrash(it) } }
+        }
         permBtn.setOnClickListener { requestAllFiles() }
 
         refreshPermUi()
@@ -233,9 +252,49 @@ class MainActivity : Activity() {
         val children = dir.listFiles() ?: return
         for (f in children) {
             if (f.isDirectory) {
-                if (f !in skip) walkFiles(f, "$rel/${f.name}", skip, action)
+                if (f !in skip && !isProtectedDir(f)) walkFiles(f, "$rel/${f.name}", skip, action)
             } else {
                 action(f, rel)
+            }
+        }
+    }
+
+    private fun isProtectedDir(d: File): Boolean {
+        val name = d.name.lowercase()
+        if (name == TRASH_NAME || name in SYSTEM_DIRS) return true
+        if (name == "Android" && listOf("data", "obb").any { File(d, it).isDirectory }) return true
+        return false
+    }
+
+    private fun confirmThen(title: String, message: String, onYes: () -> Unit) {
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setPositiveButton("بدء ✅") { _, _ -> onYes() }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun moveToTrash(file: File, root: File, stamp: String): Boolean {
+        val batch = File(File(root, TRASH_NAME), stamp)
+        val rel = file.relativeTo(root)
+        var dest = File(batch, rel)
+        var n = 2
+        while (dest.exists()) {
+            dest = File(batch, "${rel}__$n")
+            n++
+        }
+        dest.parentFile?.mkdirs()
+        return if (file.renameTo(dest)) {
+            true
+        } else {
+            try {
+                file.copyTo(dest, overwrite = false)
+                file.delete()
+                true
+            } catch (e: Exception) {
+                log("[!] فشل نقل ${file.name} إلى سلة الأمان: ${e.message}", err = true)
+                false
             }
         }
     }
@@ -352,17 +411,19 @@ class MainActivity : Activity() {
     private suspend fun dedup(roots: List<File>) = withContext(Dispatchers.IO) {
         log("[+] فحص التكرارات عبر ${roots.size} مجلد مضمّنة معًا (كأنها مجلد واحد)")
         val bySize = HashMap<Long, MutableList<File>>()
+        val rootOf = HashMap<File, File>()
         var count = 0
         for (root in roots) {
             walkFiles(root, "", emptySet()) { f, _ ->
                 if (f.length() > 0) {
                     bySize.getOrPut(f.length()) { mutableListOf() }.add(f)
+                    rootOf[f] = root
                     count++
                 }
             }
         }
         log("[+] فحص $count ملف...")
-        val toDelete = ArrayList<File>()
+        val toDelete = ArrayList<Pair<File, File>>()
         for ((_, list) in bySize) {
             if (list.size < 2) continue
             val hashes = HashMap<String, File>()
@@ -372,24 +433,67 @@ class MainActivity : Activity() {
                 if (prev == null) {
                     hashes[h] = f
                 } else {
-                    val keep = if (f.absolutePath.length < prev.absolutePath.length) f else prev
-                    toDelete.add(if (keep == f) prev else f)
+                    val dup = if (keep == f) prev else f
+                    toDelete.add(dup to (rootOf[dup] ?: roots.first()))
                 }
             }
         }
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
         var freed = 0L
-        for (f in toDelete) {
+        var moved = 0
+        for ((f, root) in toDelete) {
             freed += f.length()
-            if (!f.delete()) log("[!] تعذر حذف: ${f.absolutePath}", err = true)
+            if (moveToTrash(f, root, stamp)) moved++
+            else log("[!] تعذر النقل إلى السلة: ${f.absolutePath}", err = true)
         }
         if (toDelete.isEmpty()) log("[✓] لا توجد ملفات مكررة.")
-        else log("[✓] تم حذف ${toDelete.size} ملف مكرر واستعادة ${freed / 1048576} MB.")
+        else {
+            log("[✓] تم نقل $moved ملف مكرر إلى سلة الأمان واستعادة ${freed / 1048576} MB.")
+            log("[↩️] للاسترجاع: زر «استرجاع من سلة الأمان».")
+        }
+    }
+
+    private suspend fun restoreTrash(roots: List<File>) = withContext(Dispatchers.IO) {
+        var restored = 0
+        for (root in roots) {
+            val trash = File(root, TRASH_NAME)
+            if (!trash.isDirectory) continue
+            trash.listFiles()?.filter { it.isDirectory }?.forEach { batch ->
+                batch.walkTopDown().filter { it.isFile && it.name != "manifest.tsv" }.forEach { f ->
+                    val rel = f.relativeTo(batch)
+                    var target = File(root, rel)
+                    var n = 2
+                    while (target.exists()) {
+                        target = File(root, "${rel}__مسترجع$n")
+                        n++
+                    }
+                    target.parentFile?.mkdirs()
+                    if (f.renameTo(target) || runCatching { f.copyTo(target, overwrite = false); f.delete() }.isSuccess) {
+                        restored++
+                    } else {
+                        log("[!] تعذّر استرجاع: ${f.name}", err = true)
+                    }
+                }
+            }
+            trash.deleteRecursively()
+        }
+        log("[↩️] اكتمل الاسترجاع: $restored ملف عاد إلى مكانه الأصلي.")
+    }
+
+    private suspend fun purgeTrash(roots: List<File>) = withContext(Dispatchers.IO) {
+        var purged = 0
+        for (root in roots) {
+            val trash = File(root, TRASH_NAME)
+            if (trash.isDirectory && trash.deleteRecursively()) purged++
+        }
+        log("[🗑️] تم الحذف النهائي لسلة الأمان في $purged مجلد.")
     }
 
     private suspend fun removeEmpty(roots: List<File>) = withContext(Dispatchers.IO) {
         var removed = 0
         for (root in roots) {
             fun clean(dir: File): Boolean {
+                if (isProtectedDir(dir)) return false
                 val children = dir.listFiles() ?: return false
                 var empty = true
                 for (f in children) {

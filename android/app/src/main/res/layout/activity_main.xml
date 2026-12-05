@@ -139,29 +139,42 @@
             android:textColorHint="#64748b" />
 
         <Button
-            android:id="@+id/sortBtn"
+            android:id="@+id/dedupBtn"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:text="🗂 فرز تلقائي (تصنيفات ثابتة)" />
+            android:text="🗑 إزالة المكررات — إلى سلة الأمان (عبر كل المجلدات المحددة)" />
+
+        <Button
+            android:id="@+id/sortBtn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="🗂 الفرز والتصنيف (تصنيفات ثابتة)" />
 
         <Button
             android:id="@+id/rulesBtn"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="🧭 فرز وفق القواعد المخصصة" />
-
-        <Button
-            android:id="@+id/dedupBtn"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="🗑 حذف الملفات المكررة (عبر كل المجلدات المحددة)" />
+            android:text="🧭 فرز حسب قواعد مخصصة" />
 
         <Button
             android:id="@+id/emptyBtn"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="🧹 حذف المجلدات الفارغة" />
+            android:text="🧹 التنظيف — حذف المجلدات الفارغة" />
+
+        <Button
+            android:id="@+id/restoreBtn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="↩️ استرجاع من سلة الأمان (TidyBoxHub_SafeTrash)" />
+
+        <Button
+            android:id="@+id/purgeBtn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="🗑️ حذف نهائي لسلة الأمان (لا يمكن التراجع)" />
 
         <TextView
             android:layout_width="wrap_content"

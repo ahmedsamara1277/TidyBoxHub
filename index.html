@@ -111,6 +111,7 @@
     <button data-tab="rules">🧭 فرز حسب قواعد مخصصة</button>
     <button data-tab="pdf">📄 معالجة PDF</button>
     <button data-tab="cleanup">🧹 التنظيف والتسطيح</button>
+    <button data-tab="restore">↩️ سلة الأمان والاسترجاع</button>
   </nav>
 
   <section class="tabpane active" id="tab-dedup">
@@ -127,7 +128,7 @@
         <label class="chk"><input type="checkbox" id="dedupAutoEmpty" checked> حذف المجلدات الفارغة بعد الإزالة</label>
       </div>
       <div class="actions-row" style="margin-top:10px">
-        <button class="primary" id="dedupStart">🚀 بدء فحص وحذف المكررات</button>
+        <button class="primary" id="dedupStart">🚀 بدء إزالة المكررات (إلى سلة الأمان)</button>
       </div>
     </div>
   </section>
@@ -260,6 +261,23 @@
     </div>
   </section>
 
+  <section class="tabpane" id="tab-restore">
+    <div class="panel">
+      <h2>↩️ سلة الأمان والاسترجاع</h2>
+      <div class="desc">أي ملف مكرر يُنقل إلى مجلد TidyBoxHub_SafeTrash داخل المجلد المعني بدلًا من حذفه نهائيًا. اختر المجلد ثم استرجع أي عملية إلى مكانها الأصلي بالضبط — أو احذفها نهائيًا عندما تطمئن. لا يلمس التطبيق ملفات النظام أبدًا.</div>
+      <div class="folder-row">
+        <button class="primary" data-pick="restore">📂 اختيار مجلد</button>
+        <button data-add="restore" title="إضافة مجلد آخر">➕ إضافة مجلد</button>
+        <span class="folder-name" id="folder-restore">لم يتم اختيار مجلد</span>
+      </div>
+      <div class="actions-row" style="margin-top:10px">
+        <button class="primary" id="restoreListBtn">🔄 عرض عمليات سلة الأمان</button>
+        <button id="restoreStart">↩️ استرجاع جميع العمليات</button>
+        <button id="purgeStart">🗑️ حذف نهائي لسلة الأمان</button>
+      </div>
+    </div>
+  </section>
+
   <div class="panel">
     <h2>سجل العمليات المباشر</h2>
     <div class="actions-row" style="margin-bottom:8px">
@@ -278,7 +296,9 @@ const RULE_TYPES = { keyword: "كلمات مفتاحية في الاسم", ext: 
 const LEGAL_KEYWORDS = ["حكم","طعن","قضية","استئناف","نقض","دعوى","عقد","هوية","جواز","توكيل","مذكرة"];
 const MEDIA_EXTS = new Set([".jpg",".jpeg",".png",".bmp",".tif",".tiff",".mp4",".mp3",".wav"]);
 
-const S = { dedup: {}, sort: {}, rules: {}, pdf: {}, cleanup: {} };
+const TRASH_NAME = "TidyBoxHub_SafeTrash";
+const SYSTEM_DIRS = new Set(["$recycle.bin", "system volume information", "lost.dir", ".trash", ".trashes", ".spotlight-v100", ".fseventsd", ".thumbnails", ".android_secure", "proc", "sys", "dev", "cores", "appdata"]);
+const S = { dedup: {}, sort: {}, rules: {}, pdf: {}, cleanup: {}, restore: {} };
 let rules = [], running = false, stopFlag = false;
 
 function log(msg, cls = "lg-info") {
@@ -306,6 +326,8 @@ async function* walkFiles(dirHandle, prefix, recursive) {
     if (entry.kind === "file") {
       yield { handle: entry, name: entry.name, relPath, parent: dirHandle };
     } else if (entry.kind === "directory" && recursive) {
+      const ln = entry.name.toLowerCase();
+      if (ln === TRASH_NAME.toLowerCase() || SYSTEM_DIRS.has(ln)) continue;
       yield* walkFiles(entry, relPath, recursive);
     }
   }
@@ -313,6 +335,8 @@ async function* walkFiles(dirHandle, prefix, recursive) {
 async function collectDirs(handle, prefix, out) {
   for await (const entry of handle.values()) {
     if (entry.kind === "directory") {
+      const ln = entry.name.toLowerCase();
+      if (ln === TRASH_NAME.toLowerCase() || SYSTEM_DIRS.has(ln)) continue;
       const rel = prefix ? prefix + "/" + entry.name : entry.name;
       out.push({ handle: entry, parent: handle, name: entry.name, rel });
       await collectDirs(entry, rel, out);
@@ -392,12 +416,85 @@ async function pickFolder(key, replace) {
 document.querySelectorAll("[data-pick]").forEach((btn) => { btn.onclick = () => pickFolder(btn.dataset.pick, true); });
 document.querySelectorAll("[data-add]").forEach((btn) => { btn.onclick = () => pickFolder(btn.dataset.add, false); });
 function tabTitle(key) {
-  return { dedup: "التكرارات", sort: "التصنيف", rules: "القواعد", pdf: "PDF", cleanup: "التنظيف" }[key];
+  return { dedup: "التكرارات", sort: "التصنيف", rules: "القواعد", pdf: "PDF", cleanup: "التنظيف", restore: "سلة الأمان" }[key];
 }
 function checkRoots(key) {
   const list = (S[key].dirHandles || []).filter(Boolean);
   if (!list.length) { log("[-] اختر مجلدًا واحدًا على الأقل.", "lg-err"); return null; }
   return list;
+}
+
+/* ============ 6. SAFE TRASH & RESTORE ============ */
+$("restoreListBtn").onclick = () => runTask(workerListTrash);
+async function workerListTrash() {
+  const roots = checkRoots("restore");
+  if (!roots) return;
+  let found = 0;
+  for (const root of roots) {
+    let trashH;
+    try { trashH = await root.getDirectoryHandle(TRASH_NAME, { create: false }); }
+    catch (e) { log(`[i] لا توجد سلة أمان في: ${root.name}`, "lg-dim"); continue; }
+    for await (const entry of trashH.values()) {
+      if (entry.kind !== "directory") continue;
+      let files = 0;
+      for await (const _f of walkTrash(entry, "")) files++;
+      log(`[📦] ${root.name}/${TRASH_NAME}/${entry.name} — ${files} ملف بانتظار الاسترجاع`, "lg-dim");
+      found++;
+    }
+  }
+  log(found ? `[✓] يوجد ${found} عملية قابلة للاسترجاع.` : "[✓] سلة الأمان فارغة.", found ? "lg-ok" : "lg-dim");
+}
+$("restoreStart").onclick = () => runTask(workerRestore);
+async function workerRestore() {
+  const roots = checkRoots("restore");
+  if (!roots) return;
+  let restored = 0;
+  for (const root of roots) {
+    if (stopFlag) break;
+    let trashH;
+    try { trashH = await root.getDirectoryHandle(TRASH_NAME, { create: false }); }
+    catch (e) { continue; }
+    for await (const batch of trashH.values()) {
+      if (batch.kind !== "directory") continue;
+      for await (const f of walkTrash(batch, "")) {
+        if (stopFlag) break;
+        const parts = f.rel.split("/").filter(Boolean);
+        parts.pop();
+        let dir = root;
+        for (const p of parts) dir = await dir.getDirectoryHandle(p, { create: true });
+        let name = f.name, n = 2;
+        for (;;) {
+          try { await dir.getFileHandle(name, { create: false }); name = `${f.name}__مسترجع${n++}`; }
+          catch (e) { break; }
+        }
+        const srcF = await f.handle.getFile();
+        const dst = await dir.getFileHandle(name, { create: true });
+        const w = await dst.createWritable();
+        await w.write(srcF);
+        await w.close();
+        await f.parent.removeEntry(f.name);
+        restored++;
+        log(`[↩️] رَجع إلى مكانه: ${root.name}/${f.rel}`, "lg-dim");
+      }
+    }
+    try { await root.removeEntry(TRASH_NAME, { recursive: true }); } catch (e) { /* empty */ }
+  }
+  log(`[↩️] اكتمل الاسترجاع: ${restored} ملف عاد إلى مكانه الأصلي.`, "lg-ok");
+}
+$("purgeStart").onclick = () => runTask(workerPurgeTrash);
+async function workerPurgeTrash() {
+  const roots = checkRoots("restore");
+  if (!roots) return;
+  let purged = 0;
+  for (const root of roots) {
+    try { await root.getDirectoryHandle(TRASH_NAME, { create: false }); }
+    catch (e) { continue; }
+    if (!confirm(`سيتم حذف جميع ملفات سلة الأمان في "${root.name}" نهائيًا. متابعة؟`)) continue;
+    await root.removeEntry(TRASH_NAME, { recursive: true });
+    purged++;
+    log(`[🗑️] حُذفت سلة الأمان نهائيًا في: ${root.name}`);
+  }
+  log(purged ? `[✓] تم التفريغ في ${purged} مجلد.` : "[i] لا يوجد ما يُفرَغ.", "lg-ok");
 }
 
 const DL_STEPS = {
@@ -471,6 +568,40 @@ async function fullHash(file) {
   return sha256Hex(new TextEncoder().encode(parts.join("|")));
 }
 
+/* ============ SAFE TRASH HELPERS ============ */
+async function trashBatchHandle(rootHandle, stamp) {
+  const trash = await rootHandle.getDirectoryHandle(TRASH_NAME, { create: true });
+  return trash.getDirectoryHandle(stamp, { create: true });
+}
+async function moveToTrash(dup, batchDir) {
+  const parts = dup.rootRel.split("/").filter(Boolean);
+  const fileName = parts.pop();
+  let dir = batchDir;
+  for (const p of parts) dir = await dir.getDirectoryHandle(p, { create: true });
+  const srcFile = await dup.handle.getFile();
+  let name = fileName, n = 2;
+  for (;;) {
+    try { await dir.getFileHandle(name, { create: false }); name = `${fileName}__${n++}`; }
+    catch (e) { break; }
+  }
+  const dst = await dir.getFileHandle(name, { create: true });
+  const w = await dst.createWritable();
+  await w.write(srcFile);
+  await w.close();
+  await dup.parent.removeEntry(dup.name);
+  return srcFile.size;
+}
+async function* walkTrash(dirHandle, prefix) {
+  for await (const entry of dirHandle.values()) {
+    const rel = prefix ? prefix + "/" + entry.name : entry.name;
+    if (entry.kind === "file") {
+      if (entry.name !== "manifest.tsv") yield { handle: entry, name: entry.name, rel, parent: dirHandle };
+    } else {
+      yield* walkTrash(entry, rel);
+    }
+  }
+}
+
 /* ================= 1. DEDUP ================= */
 $("dedupStart").onclick = () => runTask(workerDedup);
 async function workerDedup() {
@@ -487,7 +618,7 @@ async function workerDedup() {
       if (stopFlag) return log("[⏹] تم إيقاف العملية.", "lg-warn");
       const file = await f.handle.getFile();
       if (file.size > 0) {
-        const tagged = { handle: f.handle, name: f.name, relPath: `${root.name}/${f.relPath}`, parent: f.parent };
+        const tagged = { handle: f.handle, name: f.name, relPath: `${root.name}/${f.relPath}`, rootRel: f.relPath, parent: f.parent };
         if (!sizeMap.has(file.size)) sizeMap.set(file.size, []);
         sizeMap.get(file.size).push(tagged);
       }
@@ -522,6 +653,9 @@ async function workerDedup() {
     fullMap.get(h).push(f);
   }
 
+  const d = new Date(), p2 = (n) => String(n).padStart(2, "0");
+  const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
+  const batches = new Map();
   let deleted = 0, reclaimed = 0;
   for (const group of fullMap.values()) {
     if (group.length < 2) continue;
@@ -529,14 +663,19 @@ async function workerDedup() {
     for (const dup of group.slice(1)) {
       if (stopFlag) break;
       try {
-        const file = await dup.handle.getFile();
-        await dup.parent.removeEntry(dup.name);
-        reclaimed += file.size; deleted++;
-        log(`[-] تم حذف المكرر: ${dup.relPath}`, "lg-dim");
-      } catch (e) { log(`[!] خطأ أثناء حذف ${dup.relPath}: ${e.message}`, "lg-err"); }
+        const rootName = dup.relPath.split("/")[0];
+        if (!batches.has(rootName)) {
+          const rootH = roots.find((r) => r.name === rootName) || roots[0];
+          batches.set(rootName, await trashBatchHandle(rootH, stamp));
+        }
+        reclaimed += await moveToTrash(dup, batches.get(rootName));
+        deleted++;
+        log(`[-] نُقل المكرر إلى سلة الأمان: ${dup.relPath}`, "lg-dim");
+      } catch (e) { log(`[!] خطأ أثناء نقل ${dup.relPath}: ${e.message}`, "lg-err"); }
     }
   }
-  log(`[🎉] اكتملت إزالة التكرارات: تم حذف ${deleted} ملف، وتوفير ${(reclaimed / 1048576).toFixed(2)} ميغابايت.`, "lg-ok");
+  log(`[🎉] اكتملت إزالة التكرارات: تم نقل ${deleted} مكرر إلى سلة الأمان (قابل للاسترجاع)، وتوفير ${(reclaimed / 1048576).toFixed(2)} ميغابايت.`, "lg-ok");
+  log(`[↩️] للاسترجاع: تبويب سلة الأمان والاسترجاع.`, "lg-dim");
 
   if ($("dedupAutoEmpty").checked && !stopFlag) {
     for (const root of roots) {

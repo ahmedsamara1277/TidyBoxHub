@@ -28,15 +28,23 @@ import com.example.ui.components.AccountSheet
 import com.example.ui.screens.AuthScreen
 import com.example.ui.strings.stringsFor
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 
 @Composable
 fun TidyBoxHubRoot(
-    auth: FirebaseAuth = Firebase.auth,
+    authOverride: FirebaseAuth? = null,
     fileCraftViewModel: FileCraftViewModel = viewModel()
 ) {
+    val context = LocalContext.current
+    val auth = remember(authOverride, context) {
+        authOverride ?: runCatching {
+            if (FirebaseApp.getApps(context).isNotEmpty()) Firebase.auth else null
+        }.getOrNull()
+    }
+
     val fileState by fileCraftViewModel.uiState.collectAsStateWithLifecycle()
     val strings = stringsFor(fileState.language)
     val layoutDirection = if (fileState.language == AppLanguage.ARABIC) {
@@ -45,27 +53,45 @@ fun TidyBoxHubRoot(
         LayoutDirection.Ltr
     }
 
-    var currentUser by remember { mutableStateOf(auth.currentUser) }
+    var currentUser by remember(auth) { mutableStateOf(auth?.currentUser) }
+    var continueOffline by rememberSaveable { mutableStateOf(false) }
+
     DisposableEffect(auth) {
-        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-            currentUser = firebaseAuth.currentUser
+        if (auth == null) {
+            currentUser = null
+            onDispose {}
+        } else {
+            val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+                currentUser = firebaseAuth.currentUser
+            }
+            auth.addAuthStateListener(listener)
+            onDispose { auth.removeAuthStateListener(listener) }
         }
-        auth.addAuthStateListener(listener)
-        onDispose { auth.removeAuthStateListener(listener) }
     }
 
     CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
         val user = currentUser
-        if (user == null) {
+        if (auth == null || (user == null && continueOffline)) {
+            FileCraftApp(
+                viewModel = fileCraftViewModel,
+                onOpenAccount = {
+                    if (auth == null) {
+                        fileCraftViewModel.showCopiedMessage(strings.cloudSyncUnavailableMsg)
+                    } else {
+                        continueOffline = false
+                    }
+                }
+            )
+        } else if (user == null) {
             AuthScreen(
                 strings = strings,
                 onToggleLanguage = fileCraftViewModel::toggleLanguage,
-                onAuthSuccess = { currentUser = auth.currentUser }
+                onAuthSuccess = { currentUser = auth.currentUser },
+                onContinueOffline = { continueOffline = true }
             )
         } else if (fileState.installDeviceId.isNotBlank()) {
             val uid = user.uid
             key(uid) {
-                val context = LocalContext.current
                 val scope = rememberCoroutineScope()
                 val credentialManager = remember(context) { CredentialManager.create(context) }
 

@@ -105,7 +105,9 @@ data class AppStrings(
     val pullRulesBtn: String,
     val signOutBtn: String,
     val closeBtn: String,
-    val syncSuccessMsg: String
+    val syncSuccessMsg: String,
+    val continueOfflineBtn: String,
+    val cloudSyncUnavailableMsg: String
 )
 
 fun stringsFor(lang: AppLanguage): AppStrings = when (lang) {
@@ -230,7 +232,9 @@ private val ArabicStrings = AppStrings(
     pullRulesBtn = "جلب القواعد للجهاز",
     signOutBtn = "تسجيل الخروج",
     closeBtn = "إغلاق",
-    syncSuccessMsg = "تمت المزامنة السحابية بنجاح"
+    syncSuccessMsg = "تمت المزامنة السحابية بنجاح",
+    continueOfflineBtn = "المتابعة دون حساب (الأدوات المحلية فقط)",
+    cloudSyncUnavailableMsg = "المزامنة السحابية غير مفعّلة في هذا الإصدار؛ كل الأدوات المحلية تعمل بالكامل."
 )
 
 private val EnglishStrings = AppStrings(
@@ -350,5 +354,7 @@ private val EnglishStrings = AppStrings(
     pullRulesBtn = "Pull Cloud Rules",
     signOutBtn = "Sign Out",
     closeBtn = "Close",
-    syncSuccessMsg = "Cloud sync completed"
+    syncSuccessMsg = "Cloud sync completed",
+    continueOfflineBtn = "Continue Offline (Local Tools Only)",
+    cloudSyncUnavailableMsg = "Cloud sync is not configured in this build; all local tools work offline."
 )

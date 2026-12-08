@@ -103,6 +103,12 @@ jobs:
           distribution: "temurin"
           java-version: "17"
 
+      - name: Cache persistent Android signing keystore
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: tidyboxhub-android-keystore-v1
+
       - name: Ensure debug keystore exists
         run: |
           if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
@@ -122,10 +128,11 @@ jobs:
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
           fi
 
-      - name: Build Android APK
+      - name: Run unit tests and build Android APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon
+          ./gradlew :app:testDebugUnitTest --tests "com.example.ExampleUnitTest" --tests "com.example.FileCraftEngineUnitTest" :app:assembleDebug --no-daemon
+          test -s app/build/outputs/apk/debug/app-debug.apk
           mkdir -p build-release
           cp app/build/outputs/apk/debug/app-debug.apk build-release/TidyBoxHub-android.apk
 

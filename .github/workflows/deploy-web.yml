@@ -40,6 +40,11 @@ jobs:
           cfg_path.write_text(text, encoding="utf-8")
           EOF
 
+      - name: Validate web assets before deploy
+        run: |
+          node --check web/config.js
+          node --check web/app.js
+
       - name: Setup GitHub Pages
         uses: actions/configure-pages@v5
 

@@ -1,0 +1,148 @@
+name: Build & Publish TidyBoxHub Apps
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release version tag (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    name: Build macOS (.DMG)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Ensure Tkinter is available
+        run: |
+          python -c "import tkinter" || brew install python-tk@3.12
+
+      - name: Install desktop dependencies
+        run: |
+          python -m pip install --upgrade pip wheel pillow
+          python -m pip install --only-binary=pymupdf,PyMuPDFb -r desktop/requirements.txt
+
+      - name: Build TidyBoxHub.app and TidyBoxHub.dmg
+        working-directory: desktop
+        run: |
+          python -m PyInstaller --noconfirm --windowed --name "TidyBoxHub" \
+            --osx-bundle-identifier "com.tidyboxhub.desktop" \
+            --icon="tidyboxhub_icon.png" \
+            --add-data "tidyboxhub_icon.png:." \
+            filecraft_desktop.py
+          mkdir -p dist/dmg-stage
+          cp -R dist/TidyBoxHub.app dist/dmg-stage/
+          ln -s /Applications dist/dmg-stage/Applications
+          hdiutil create -volname "TidyBoxHub" -srcfolder "dist/dmg-stage" -ov -format UDZO "dist/TidyBoxHub.dmg"
+
+      - name: Upload macOS DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TidyBoxHub-macos
+          path: desktop/dist/TidyBoxHub.dmg
+
+  build-windows:
+    name: Build Windows (.EXE)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install desktop dependencies
+        run: |
+          python -m pip install --upgrade pip wheel
+          python -m pip install --only-binary=pymupdf,PyMuPDFb -r desktop/requirements.txt
+
+      - name: Build TidyBoxHub.exe
+        working-directory: desktop
+        run: |
+          python -m PyInstaller --noconfirm --onefile --windowed --name "TidyBoxHub" --icon="tidyboxhub_icon.ico" --add-data "tidyboxhub_icon.png;." filecraft_desktop.py
+
+      - name: Upload Windows EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TidyBoxHub-windows
+          path: desktop/dist/TidyBoxHub.exe
+
+  build-android:
+    name: Build Android (.APK)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Decode registered debug keystore
+        run: |
+          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          fi
+
+      - name: Build Android APK
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug --no-daemon
+          mkdir -p build-release
+          cp app/build/outputs/apk/debug/app-debug.apk build-release/TidyBoxHub-android.apk
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TidyBoxHub-android
+          path: build-release/TidyBoxHub-android.apk
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-macos, build-windows, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all platform binaries
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Resolve release tag
+        id: tag
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            echo "name=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create or Update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.name }}
+          name: "TidyBoxHub ${{ steps.tag.outputs.name }}"
+          make_latest: true
+          generate_release_notes: true
+          files: |
+            release-assets/TidyBoxHub.dmg
+            release-assets/TidyBoxHub.exe
+            release-assets/TidyBoxHub-android.apk

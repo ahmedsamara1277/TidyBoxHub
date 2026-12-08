@@ -1,0 +1,123 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+             data.planTier in ['FREE', 'PRO_MONTHLY', 'PRO_ANNUAL', 'LIFETIME', 'TEAM'] &&
+             data.preferredLanguage in ['ARABIC', 'ENGLISH'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUserDevice(data) {
+      return data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 80 &&
+             data.platform in ['ANDROID', 'MACOS', 'WINDOWS', 'WEB'] &&
+             data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 32 &&
+             data.lastSeenAt is timestamp && data.lastSeenAt <= request.time &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidCloudRule(data) {
+      return data.ruleType in ['FILENAME_KEYWORDS', 'FILE_EXTENSIONS', 'PATH_FRAGMENT'] &&
+             data.rawValue is string && data.rawValue.size() >= 1 && data.rawValue.size() <= 500 &&
+             data.targetFolder is string && data.targetFolder.size() >= 1 && data.targetFolder.size() <= 120 &&
+             data.priorityOrder is int && data.priorityOrder >= 0 && data.priorityOrder <= 500 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      // Client may create their own profile ONLY with initial FREE tier (prevents plan escalation)
+      allow create: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().planTier == 'FREE' &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'planTier', 'preferredLanguage', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'planTier', 'preferredLanguage', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      // Client may update display/language metadata; planTier & userId & createdAt are immutable from client SDK
+      allow update: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().planTier == existing().planTier &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'preferredLanguage', 'updatedAt']);
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      match /devices/{deviceId} {
+        allow get: if isValidId(userId) && isValidId(deviceId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+
+        allow create: if isValidId(userId) &&
+                         isValidId(deviceId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll(['deviceName', 'platform', 'appVersion', 'lastSeenAt', 'createdAt']) &&
+                         incoming().keys().hasOnly(['deviceName', 'platform', 'appVersion', 'lastSeenAt', 'createdAt']) &&
+                         isValidUserDevice(incoming());
+
+        allow update: if isValidId(userId) &&
+                         isValidId(deviceId) &&
+                         isOwner(userId) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidUserDevice(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['deviceName', 'platform', 'appVersion', 'lastSeenAt']);
+
+        allow delete: if isValidId(userId) && isValidId(deviceId) && isOwner(userId);
+      }
+
+      match /rules/{ruleId} {
+        allow get: if isValidId(userId) && isValidId(ruleId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+
+        allow create: if isValidId(userId) &&
+                         isValidId(ruleId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll(['ruleType', 'rawValue', 'targetFolder', 'priorityOrder', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['ruleType', 'rawValue', 'targetFolder', 'priorityOrder', 'createdAt', 'updatedAt']) &&
+                         isValidCloudRule(incoming());
+
+        allow update: if isValidId(userId) &&
+                         isValidId(ruleId) &&
+                         isOwner(userId) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidCloudRule(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['ruleType', 'rawValue', 'targetFolder', 'priorityOrder', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(ruleId) && isOwner(userId);
+      }
+    }
+  }
+}

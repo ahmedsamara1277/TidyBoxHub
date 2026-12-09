@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderCopy
 import androidx.compose.material.icons.filled.FolderDelete
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.NoteAdd
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Preview
@@ -99,6 +101,9 @@ fun MultiFolderPickerCard(
     onRemoveFolder: (String) -> Unit,
     onClearFolders: () -> Unit,
     onAddQuickFolder: ((QuickFolderTarget) -> Unit)? = null,
+    onAddAllFoldersSeq: (() -> Unit)? = null,
+    autoContinuePicking: Boolean = false,
+    onToggleAutoContinue: ((Boolean) -> Unit)? = null,
     showFilePickers: Boolean = false,
     pickedFiles: List<PickedSourceFile> = emptyList(),
     onPickPhotos: () -> Unit = {},
@@ -255,6 +260,25 @@ fun MultiFolderPickerCard(
 
             Spacer(Modifier.height(12.dp))
 
+            if (onAddAllFoldersSeq != null) {
+                Button(
+                    onClick = onAddAllFoldersSeq,
+                    enabled = !isBusy,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("add_all_folders_sequence_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.FolderCopy,
+                        contentDescription = strings.addAllFoldersSeqBtn
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(strings.addAllFoldersSeqBtn)
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+
             FilledTonalButton(
                 onClick = onAddFolderClick,
                 enabled = !isBusy,
@@ -269,6 +293,45 @@ fun MultiFolderPickerCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(strings.addFolder)
+            }
+
+            if (onToggleAutoContinue != null) {
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(enabled = !isBusy) { onToggleAutoContinue(!autoContinuePicking) }
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                        .heightIn(min = 48.dp)
+                        .testTag("auto_continue_pick_switch")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Repeat,
+                            contentDescription = null,
+                            tint = if (autoContinuePicking) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = strings.autoContinuePickLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Switch(
+                        checked = autoContinuePicking,
+                        onCheckedChange = onToggleAutoContinue,
+                        enabled = !isBusy
+                    )
+                }
             }
 
             if (showFilePickers) {

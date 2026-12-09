@@ -36,6 +36,9 @@ fun CleanupScreen(
     strings: AppStrings,
     onAddFolder: () -> Unit,
     onAddQuickFolder: (QuickFolderTarget) -> Unit,
+    onAddAllFoldersSeq: () -> Unit,
+    autoContinuePicking: Boolean,
+    onToggleAutoContinue: (Boolean) -> Unit,
     onRemoveFolder: (String) -> Unit,
     onClearFolders: () -> Unit,
     onUpdateAutoEmpty: (Boolean) -> Unit,
@@ -59,7 +62,10 @@ fun CleanupScreen(
             onAddFolderClick = onAddFolder,
             onRemoveFolder = onRemoveFolder,
             onClearFolders = onClearFolders,
-            onAddQuickFolder = onAddQuickFolder
+            onAddQuickFolder = onAddQuickFolder,
+            onAddAllFoldersSeq = onAddAllFoldersSeq,
+            autoContinuePicking = autoContinuePicking,
+            onToggleAutoContinue = onToggleAutoContinue
         )
 
         ElevatedCard(modifier = Modifier.fillMaxWidth()) {

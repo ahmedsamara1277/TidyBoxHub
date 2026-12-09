@@ -247,6 +247,14 @@ data class PickedPdfFile(
     val sizeBytes: Long
 )
 
+data class PickedSourceFile(
+    val uriString: String,
+    val displayName: String,
+    val sizeBytes: Long,
+    val mimeType: String,
+    val isPhotoPicker: Boolean = false
+)
+
 data class PdfExtractResult(
     val sourceUriString: String,
     val sourceName: String,

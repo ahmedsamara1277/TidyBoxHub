@@ -29,14 +29,21 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Collections
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderDelete
+import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.NoteAdd
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Preview
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
@@ -64,11 +71,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.engine.QuickFolderTarget
 import com.example.model.DryRunActionType
 import com.example.model.DryRunPlan
 import com.example.model.FolderEntry
 import com.example.model.LogEntry
 import com.example.model.LogLevel
+import com.example.model.PickedSourceFile
 import com.example.model.UndoBatch
 import com.example.ui.strings.AppStrings
 import com.example.ui.theme.ConsoleBgDark
@@ -89,6 +98,14 @@ fun MultiFolderPickerCard(
     onAddFolderClick: () -> Unit,
     onRemoveFolder: (String) -> Unit,
     onClearFolders: () -> Unit,
+    onAddQuickFolder: ((QuickFolderTarget) -> Unit)? = null,
+    showFilePickers: Boolean = false,
+    pickedFiles: List<PickedSourceFile> = emptyList(),
+    onPickPhotos: () -> Unit = {},
+    onPickGallery: () -> Unit = {},
+    onPickFiles: () -> Unit = {},
+    onRemovePickedFile: (String) -> Unit = {},
+    onClearPickedFiles: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     ElevatedCard(
@@ -190,6 +207,52 @@ fun MultiFolderPickerCard(
                 }
             }
 
+            if (onAddQuickFolder != null) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = strings.quickFoldersTitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    val quickItems = listOf(
+                        Triple(QuickFolderTarget.CAMERA, strings.quickFolderCamera, Icons.Filled.PhotoCamera),
+                        Triple(QuickFolderTarget.DCIM, strings.quickFolderDcim, Icons.Filled.PhotoLibrary),
+                        Triple(QuickFolderTarget.PICTURES, strings.quickFolderPictures, Icons.Filled.Collections),
+                        Triple(QuickFolderTarget.DOCUMENTS, strings.quickFolderDocuments, Icons.Filled.Description),
+                        Triple(QuickFolderTarget.DOWNLOADS, strings.quickFolderDownloads, Icons.Filled.Download)
+                    )
+                    quickItems.forEach { (target, label, icon) ->
+                        AssistChip(
+                            onClick = { if (!isBusy) onAddQuickFolder(target) },
+                            enabled = !isBusy,
+                            label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = label,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            modifier = Modifier
+                                .heightIn(min = 40.dp)
+                                .testTag("quick_folder_${target.name.lowercase()}")
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = strings.foldersAndroidTip,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             Spacer(Modifier.height(12.dp))
 
             FilledTonalButton(
@@ -206,6 +269,182 @@ fun MultiFolderPickerCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(strings.addFolder)
+            }
+
+            if (showFilePickers) {
+                HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.InsertDriveFile,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = String.format(Locale.getDefault(), strings.pickedSourcesHeader, pickedFiles.size),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    if (pickedFiles.isNotEmpty()) {
+                        TextButton(
+                            onClick = onClearPickedFiles,
+                            enabled = !isBusy,
+                            modifier = Modifier.testTag("clear_picked_files_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = strings.clearPickedSourcesBtn,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(strings.clearPickedSourcesBtn, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                if (pickedFiles.isEmpty()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = strings.pickedSourcesEmptyTip,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                } else {
+                    val visibleItems = pickedFiles.take(12)
+                    val remaining = pickedFiles.size - visibleItems.size
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        visibleItems.forEach { file ->
+                            InputChip(
+                                selected = true,
+                                onClick = { if (!isBusy) onRemovePickedFile(file.uriString) },
+                                label = {
+                                    Text(
+                                        text = file.displayName,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (file.isPhotoPicker || file.mimeType.startsWith("image/")) {
+                                            Icons.Filled.PhotoLibrary
+                                        } else {
+                                            Icons.Filled.InsertDriveFile
+                                        },
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                trailingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = "Remove ${file.displayName}",
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            )
+                        }
+                        if (remaining > 0) {
+                            AssistChip(
+                                onClick = {},
+                                label = { Text("+$remaining", style = MaterialTheme.typography.labelMedium) }
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onPickPhotos,
+                        enabled = !isBusy,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("pick_photos_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PhotoLibrary,
+                            contentDescription = strings.pickPhotosBtn,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = strings.pickPhotosBtn,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onPickGallery,
+                        enabled = !isBusy,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("pick_gallery_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Collections,
+                            contentDescription = strings.pickGalleryBtn,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = strings.pickGalleryBtn,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onPickFiles,
+                    enabled = !isBusy,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("pick_any_files_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.NoteAdd,
+                        contentDescription = strings.pickAnyFilesBtn,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = strings.pickAnyFilesBtn,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }

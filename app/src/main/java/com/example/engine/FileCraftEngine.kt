@@ -10,6 +10,7 @@ import com.example.model.ImageSimilarityThreshold
 import com.example.model.LogLevel
 import com.example.model.PdfExtractResult
 import com.example.model.PickedPdfFile
+import com.example.model.PickedSourceFile
 import com.example.model.SafFileItem
 import com.example.model.SimilarImageCandidate
 import com.example.model.SimilarImageGroup
@@ -132,12 +133,13 @@ class FileCraftEngine(private val context: Context) {
     // =========================================================================
     suspend fun scanDuplicatesPlan(
         rootUris: List<Uri>,
+        pickedFiles: List<PickedSourceFile> = emptyList(),
         recursive: Boolean,
         isCancelled: () -> Boolean,
         onProgress: (Float?, String) -> Unit,
         onLog: (LogLevel, String) -> Unit
     ): Pair<List<SafFileItem>, Long> = coroutineScope {
-        onLog(LogLevel.INFO, "[+] بدء فحص التكرارات عبر ${rootUris.size} مجلد...")
+        onLog(LogLevel.INFO, "[+] بدء فحص التكرارات عبر ${rootUris.size} مجلد و ${pickedFiles.size} ملف محدد...")
         val allFiles = mutableListOf<SafFileItem>()
         for (uri in rootUris) {
             if (isCancelled()) return@coroutineScope emptyList<SafFileItem>() to 0L
@@ -146,6 +148,22 @@ class FileCraftEngine(private val context: Context) {
                 onLog(LogLevel.PROGRESS, "[…] مسح الملفات: $count ملف...")
             }
             allFiles.addAll(scanned)
+        }
+        for (picked in pickedFiles) {
+            if (isCancelled()) return@coroutineScope emptyList<SafFileItem>() to 0L
+            val resolvedSize = if (picked.sizeBytes > 0L) picked.sizeBytes
+            else saf.getSingleDocumentMetaWithMime(Uri.parse(picked.uriString)).second
+            allFiles.add(
+                SafFileItem(
+                    treeUriString = "",
+                    documentId = picked.uriString,
+                    parentDocumentId = "",
+                    name = picked.displayName,
+                    relativePath = "Picked/${picked.displayName}",
+                    sizeBytes = resolvedSize,
+                    mimeType = picked.mimeType
+                )
+            )
         }
         onLog(LogLevel.SUCCESS, "[✓] تم مسح ${allFiles.size} ملف.")
         if (isCancelled()) return@coroutineScope emptyList<SafFileItem>() to 0L
@@ -166,9 +184,12 @@ class FileCraftEngine(private val context: Context) {
             async(Dispatchers.IO) {
                 if (isCancelled()) return@async item to null
                 semaphore.withPermit {
-                    val hash = saf.openInputStream(Uri.parse(item.treeUriString), item.documentId)?.use {
-                        HashingEngine.partialHash(it, item.sizeBytes)
+                    val stream = if (item.treeUriString.isBlank()) {
+                        saf.openDirectInputStream(Uri.parse(item.documentId))
+                    } else {
+                        saf.openInputStream(Uri.parse(item.treeUriString), item.documentId)
                     }
+                    val hash = stream?.use { HashingEngine.partialHash(it, item.sizeBytes) }
                     donePartial++
                     if (donePartial % 100 == 0 || donePartial == candidates.size) {
                         onProgress(0.4f * donePartial / candidates.size, "[…] بصمة سريعة: $donePartial/${candidates.size}")
@@ -200,9 +221,12 @@ class FileCraftEngine(private val context: Context) {
             async(Dispatchers.IO) {
                 if (isCancelled()) return@async item to null
                 semaphore.withPermit {
-                    val hash = saf.openInputStream(Uri.parse(item.treeUriString), item.documentId)?.use {
-                        HashingEngine.fullContentHash(it, isCancelled)
+                    val stream = if (item.treeUriString.isBlank()) {
+                        saf.openDirectInputStream(Uri.parse(item.documentId))
+                    } else {
+                        saf.openInputStream(Uri.parse(item.treeUriString), item.documentId)
                     }
+                    val hash = stream?.use { HashingEngine.fullContentHash(it, isCancelled) }
                     doneFull++
                     if (doneFull % 50 == 0 || doneFull == fullCandidates.size) {
                         onProgress(0.4f + 0.5f * doneFull / fullCandidates.size, "[…] بصمة كاملة: $doneFull/${fullCandidates.size}")
@@ -222,7 +246,7 @@ class FileCraftEngine(private val context: Context) {
             .filter { it.size > 1 }
             .forEach { group ->
                 val sorted = group.map { it.first }
-                    .sortedWith(compareBy({ it.relativePath.length }, { it.relativePath }))
+                    .sortedWith(compareBy({ it.treeUriString.isBlank() }, { it.relativePath.length }, { it.relativePath }))
                 sorted.drop(1).forEach { dup ->
                     duplicatesToDelete.add(dup)
                     reclaimBytes += dup.sizeBytes
@@ -242,15 +266,25 @@ class FileCraftEngine(private val context: Context) {
     ) {
         var deletedCount = 0
         var reclaimedBytes = 0L
+        var readOnlySkipped = 0
         for (dup in duplicates) {
             if (isCancelled()) break
-            val ok = saf.deleteFile(Uri.parse(dup.treeUriString), dup.documentId)
+            val ok = if (dup.treeUriString.isBlank()) {
+                saf.deleteDirectUri(Uri.parse(dup.documentId))
+            } else {
+                saf.deleteFile(Uri.parse(dup.treeUriString), dup.documentId)
+            }
             if (ok) {
                 deletedCount++
                 reclaimedBytes += dup.sizeBytes
                 onLog(LogLevel.WARN, "[-] تم حذف المكرر: ${dup.name}")
             } else {
-                onLog(LogLevel.ERROR, "[!] تعذر حذف: ${dup.name}")
+                if (dup.treeUriString.isBlank()) {
+                    readOnlySkipped++
+                    onLog(LogLevel.WARN, "[!] ${dup.name} محمي للقراءة فقط من منتقي الصور.")
+                } else {
+                    onLog(LogLevel.ERROR, "[!] تعذر حذف: ${dup.name}")
+                }
             }
         }
         val savedMb = reclaimedBytes / (1024.0 * 1024.0)
@@ -258,6 +292,12 @@ class FileCraftEngine(private val context: Context) {
             LogLevel.SUCCESS,
             "[🎉] اكتملت إزالة التكرارات: حذف $deletedCount ملف وتوفير ${String.format(Locale.US, "%.2f", savedMb)} MB."
         )
+        if (readOnlySkipped > 0) {
+            onLog(
+                LogLevel.INFO,
+                "[💡] تم تخطي $readOnlySkipped عنصر محمي؛ أضف مجلد Pictures أو DCIM عبر الاختصارات لتفعيل الحذف المباشر."
+            )
+        }
         if (autoCleanEmpty && !isCancelled()) {
             var emptyRemoved = 0
             rootUris.forEach { uri ->
@@ -274,6 +314,7 @@ class FileCraftEngine(private val context: Context) {
     // =========================================================================
     suspend fun scanSimilarImagesPlan(
         rootUris: List<Uri>,
+        pickedFiles: List<PickedSourceFile> = emptyList(),
         recursive: Boolean,
         threshold: ImageSimilarityThreshold,
         isCancelled: () -> Boolean,
@@ -282,7 +323,7 @@ class FileCraftEngine(private val context: Context) {
     ): List<SimilarImageGroup> = coroutineScope {
         onLog(
             LogLevel.INFO,
-            "[🖼️] بدء فحص الصور المتشابهة بصريًا (${threshold.minPercent}%+) عبر ${rootUris.size} مجلد..."
+            "[🖼️] بدء فحص الصور المتشابهة بصريًا (${threshold.minPercent}%+) عبر ${rootUris.size} مجلد و ${pickedFiles.size} ملف..."
         )
         val imageFiles = mutableListOf<SafFileItem>()
         for (uri in rootUris) {
@@ -292,6 +333,24 @@ class FileCraftEngine(private val context: Context) {
                 onLog(LogLevel.PROGRESS, "[…] مسح الملفات: $count ملف...")
             }
             imageFiles.addAll(scanned.filter { it.sizeBytes > 0 && isImageFile(it.name, it.mimeType) })
+        }
+        for (picked in pickedFiles) {
+            if (isCancelled()) return@coroutineScope emptyList()
+            if (picked.isPhotoPicker || isImageFile(picked.displayName, picked.mimeType)) {
+                val resolvedSize = if (picked.sizeBytes > 0L) picked.sizeBytes
+                else saf.getSingleDocumentMetaWithMime(Uri.parse(picked.uriString)).second
+                imageFiles.add(
+                    SafFileItem(
+                        treeUriString = "",
+                        documentId = picked.uriString,
+                        parentDocumentId = "",
+                        name = picked.displayName,
+                        relativePath = "Picked/${picked.displayName}",
+                        sizeBytes = resolvedSize,
+                        mimeType = picked.mimeType.ifBlank { "image/*" }
+                    )
+                )
+            }
         }
 
         if (isCancelled()) return@coroutineScope emptyList()
@@ -307,7 +366,11 @@ class FileCraftEngine(private val context: Context) {
             async(Dispatchers.IO) {
                 if (isCancelled()) return@async null
                 semaphore.withPermit {
-                    val decoded = saf.decodeImageBoundsAndDHash(Uri.parse(item.treeUriString), item.documentId)
+                    val decoded = if (item.treeUriString.isBlank()) {
+                        saf.decodeImageBoundsAndDHashDirect(Uri.parse(item.documentId))
+                    } else {
+                        saf.decodeImageBoundsAndDHash(Uri.parse(item.treeUriString), item.documentId)
+                    }
                     done++
                     if (done % 25 == 0 || done == imageFiles.size) {
                         onProgress(0.85f * done / imageFiles.size, "[…] تحليل الصور: $done/${imageFiles.size}")
@@ -341,12 +404,26 @@ class FileCraftEngine(private val context: Context) {
     // =========================================================================
     fun planSmartSort(
         rootUris: List<Uri>,
+        pickedFiles: List<PickedSourceFile> = emptyList(),
         recursive: Boolean,
         isCancelled: () -> Boolean,
         onLog: (LogLevel, String) -> Unit
     ): List<Pair<SafFileItem, String>> {
         val plan = mutableListOf<Pair<SafFileItem, String>>()
         val targetFolders = setOf("Legal_and_IDs", "Media_and_Scans", "General_Files")
+        fun classify(name: String, mimeType: String, isPhotoPicker: Boolean): String {
+            val lowerName = name.lowercase()
+            val dotIdx = lowerName.lastIndexOf('.')
+            val ext = if (dotIdx >= 0) lowerName.substring(dotIdx) else ""
+            return when {
+                LEGAL_KEYWORDS.any { lowerName.contains(it) } -> "Legal_and_IDs"
+                isPhotoPicker || mimeType.startsWith("image/", true) || mimeType.startsWith("video/", true) ||
+                    MEDIA_EXTENSIONS.contains(ext) ||
+                    lowerName.contains("scan") ||
+                    lowerName.contains("صورة") -> "Media_and_Scans"
+                else -> "General_Files"
+            }
+        }
         for (uri in rootUris) {
             if (isCancelled()) break
             val rootName = saf.getTreeDisplayName(uri)
@@ -359,17 +436,23 @@ class FileCraftEngine(private val context: Context) {
                 if (relAfterRoot.contains('/') && targetFolders.contains(topSeg)) {
                     continue
                 }
-                val lowerName = file.name.lowercase()
-                val dotIdx = lowerName.lastIndexOf('.')
-                val ext = if (dotIdx >= 0) lowerName.substring(dotIdx) else ""
-                val category = when {
-                    LEGAL_KEYWORDS.any { lowerName.contains(it) } -> "Legal_and_IDs"
-                    MEDIA_EXTENSIONS.contains(ext) ||
-                        lowerName.contains("scan") ||
-                        lowerName.contains("صورة") -> "Media_and_Scans"
-                    else -> "General_Files"
-                }
-                plan.add(file to category)
+                plan.add(file to classify(file.name, file.mimeType, false))
+            }
+        }
+        val destTree = rootUris.firstOrNull()?.toString().orEmpty()
+        if (destTree.isNotEmpty()) {
+            for (picked in pickedFiles) {
+                if (isCancelled()) break
+                val item = SafFileItem(
+                    treeUriString = destTree,
+                    documentId = picked.uriString,
+                    parentDocumentId = "", // marker: direct picked URI
+                    name = picked.displayName,
+                    relativePath = "Picked/${picked.displayName}",
+                    sizeBytes = picked.sizeBytes,
+                    mimeType = picked.mimeType
+                )
+                plan.add(item to classify(picked.displayName, picked.mimeType, picked.isPhotoPicker))
             }
         }
         onLog(LogLevel.INFO, "[✓] تم تحليل ${plan.size} ملف للفرز الذكي.")
@@ -408,28 +491,39 @@ class FileCraftEngine(private val context: Context) {
                 originalName = file.name,
                 uniqueKey = file.relativePath
             )
-            val ok = saf.moveFile(
-                treeUri = treeUri,
-                fileDocId = file.documentId,
-                srcParentDocId = file.parentDocumentId,
-                dstParentDocId = dstParentDocId,
-                currentName = file.name,
-                desiredName = desiredName,
-                mimeType = file.mimeType
-            )
-            if (ok) {
-                movedCount++
-                undoEntries.add(
-                    UndoMoveEntry(
-                        treeUriString = file.treeUriString,
-                        currentParentDocId = dstParentDocId,
-                        originalParentDocId = file.parentDocumentId,
-                        originalName = file.name,
-                        currentName = desiredName
-                    )
-                )
+            if (file.parentDocumentId.isEmpty()) {
+                val srcUri = Uri.parse(file.documentId)
+                val copied = saf.copyDirectUriToFolder(srcUri, treeUri, dstParentDocId, desiredName, file.mimeType)
+                if (copied) {
+                    movedCount++
+                    saf.deleteDirectUri(srcUri)
+                } else {
+                    onLog(LogLevel.ERROR, "[!] تعذر فرز الملف المحدد: ${file.name}")
+                }
             } else {
-                onLog(LogLevel.ERROR, "[!] خطأ في نقل ${file.name}")
+                val ok = saf.moveFile(
+                    treeUri = treeUri,
+                    fileDocId = file.documentId,
+                    srcParentDocId = file.parentDocumentId,
+                    dstParentDocId = dstParentDocId,
+                    currentName = file.name,
+                    desiredName = desiredName,
+                    mimeType = file.mimeType
+                )
+                if (ok) {
+                    movedCount++
+                    undoEntries.add(
+                        UndoMoveEntry(
+                            treeUriString = file.treeUriString,
+                            currentParentDocId = dstParentDocId,
+                            originalParentDocId = file.parentDocumentId,
+                            originalName = file.name,
+                            currentName = desiredName
+                        )
+                    )
+                } else {
+                    onLog(LogLevel.ERROR, "[!] خطأ في نقل ${file.name}")
+                }
             }
         }
 
@@ -861,6 +955,7 @@ class FileCraftEngine(private val context: Context) {
     // =========================================================================
     fun planCustomRulesSort(
         rootUris: List<Uri>,
+        pickedFiles: List<PickedSourceFile> = emptyList(),
         rules: List<SortingRule>,
         recursive: Boolean,
         unmatchedPolicy: UnmatchedPolicy,
@@ -888,6 +983,28 @@ class FileCraftEngine(private val context: Context) {
                     ?: if (unmatchedPolicy == UnmatchedPolicy.MOVE_TO_OTHER_FILES) "Other_Files" else null
                 if (destFolder != null) {
                     plan.add(file to destFolder)
+                }
+            }
+        }
+        val destTree = rootUris.firstOrNull()?.toString().orEmpty()
+        if (destTree.isNotEmpty()) {
+            for (picked in pickedFiles) {
+                if (isCancelled()) break
+                val relPath = "Picked/${picked.displayName}"
+                val matchedRule = rules.firstOrNull { it.matches(picked.displayName, relPath) }
+                val destFolder = matchedRule?.targetFolder
+                    ?: if (unmatchedPolicy == UnmatchedPolicy.MOVE_TO_OTHER_FILES) "Other_Files" else null
+                if (destFolder != null) {
+                    val item = SafFileItem(
+                        treeUriString = destTree,
+                        documentId = picked.uriString,
+                        parentDocumentId = "",
+                        name = picked.displayName,
+                        relativePath = relPath,
+                        sizeBytes = picked.sizeBytes,
+                        mimeType = picked.mimeType
+                    )
+                    plan.add(item to destFolder)
                 }
             }
         }

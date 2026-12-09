@@ -1,9 +1,16 @@
 package com.example.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import android.provider.MediaStore
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
+import com.example.engine.SafFileSystem
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -121,6 +128,30 @@ fun FileCraftApp(
     ) { uri: Uri? ->
         if (uri != null) {
             viewModel.addSafFolder(uri)
+        }
+    }
+
+    val pickPhotosLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia()
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            viewModel.addPickedSourceUris(uris, isPhotoPicker = true)
+        }
+    }
+
+    val pickGalleryLauncher = rememberLauncherForActivityResult(
+        contract = remember { OpenGalleryImagesContract() }
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            viewModel.addPickedSourceUris(uris, isPhotoPicker = true)
+        }
+    }
+
+    val pickAnyFilesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            viewModel.addPickedSourceUris(uris, isPhotoPicker = false)
         }
     }
 
@@ -438,6 +469,17 @@ fun FileCraftApp(
                         contentAlignment = Alignment.TopCenter
                     ) {
                         val contentModifier = Modifier.widthIn(max = 760.dp)
+                        val launchPickPhotos = {
+                            pickPhotosLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
+                        val launchPickGallery = {
+                            pickGalleryLauncher.launch(strings.pickGalleryBtn)
+                        }
+                        val launchPickFiles = {
+                            pickAnyFilesLauncher.launch(arrayOf("*/*"))
+                        }
                         when (state.selectedTab) {
                             WorkspaceTab.DEDUP -> DedupScreen(
                                 state = state,
@@ -445,8 +487,16 @@ fun FileCraftApp(
                                 onSelectMode = viewModel::updateDedupMode,
                                 onSelectThreshold = viewModel::updateSimilarityThreshold,
                                 onAddFolder = { folderPickerLauncher.launch(null) },
+                                onAddQuickFolder = { target ->
+                                    folderPickerLauncher.launch(SafFileSystem.buildQuickFolderInitialUri(target))
+                                },
                                 onRemoveFolder = viewModel::removeFolder,
                                 onClearFolders = viewModel::clearFolders,
+                                onPickPhotos = launchPickPhotos,
+                                onPickGallery = launchPickGallery,
+                                onPickFiles = launchPickFiles,
+                                onRemovePickedFile = viewModel::removePickedSourceFile,
+                                onClearPickedFiles = viewModel::clearPickedSourceFiles,
                                 onUpdateOptions = viewModel::updateDedupOptions,
                                 onStartDedup = viewModel::startDedup,
                                 modifier = contentModifier
@@ -455,8 +505,16 @@ fun FileCraftApp(
                                 state = state,
                                 strings = strings,
                                 onAddFolder = { folderPickerLauncher.launch(null) },
+                                onAddQuickFolder = { target ->
+                                    folderPickerLauncher.launch(SafFileSystem.buildQuickFolderInitialUri(target))
+                                },
                                 onRemoveFolder = viewModel::removeFolder,
                                 onClearFolders = viewModel::clearFolders,
+                                onPickPhotos = launchPickPhotos,
+                                onPickGallery = launchPickGallery,
+                                onPickFiles = launchPickFiles,
+                                onRemovePickedFile = viewModel::removePickedSourceFile,
+                                onClearPickedFiles = viewModel::clearPickedSourceFiles,
                                 onUpdateOptions = viewModel::updateSortOptions,
                                 onStartSort = viewModel::startSmartSort,
                                 modifier = contentModifier
@@ -468,6 +526,9 @@ fun FileCraftApp(
                                 onRemovePickedPdf = viewModel::removePickedPdf,
                                 onClearPickedPdfs = viewModel::clearPickedPdfs,
                                 onAddFolder = { folderPickerLauncher.launch(null) },
+                                onAddQuickFolder = { target ->
+                                    folderPickerLauncher.launch(SafFileSystem.buildQuickFolderInitialUri(target))
+                                },
                                 onRemoveFolder = viewModel::removeFolder,
                                 onClearFolders = viewModel::clearFolders,
                                 onUpdateOptions = viewModel::updatePdfOptions,
@@ -479,6 +540,9 @@ fun FileCraftApp(
                                 state = state,
                                 strings = strings,
                                 onAddFolder = { folderPickerLauncher.launch(null) },
+                                onAddQuickFolder = { target ->
+                                    folderPickerLauncher.launch(SafFileSystem.buildQuickFolderInitialUri(target))
+                                },
                                 onRemoveFolder = viewModel::removeFolder,
                                 onClearFolders = viewModel::clearFolders,
                                 onUpdateAutoEmpty = viewModel::updateCleanupOptions,
@@ -490,8 +554,16 @@ fun FileCraftApp(
                                 state = state,
                                 strings = strings,
                                 onAddFolder = { folderPickerLauncher.launch(null) },
+                                onAddQuickFolder = { target ->
+                                    folderPickerLauncher.launch(SafFileSystem.buildQuickFolderInitialUri(target))
+                                },
                                 onRemoveFolder = viewModel::removeFolder,
                                 onClearFolders = viewModel::clearFolders,
+                                onPickPhotos = launchPickPhotos,
+                                onPickGallery = launchPickGallery,
+                                onPickFiles = launchPickFiles,
+                                onRemovePickedFile = viewModel::removePickedSourceFile,
+                                onClearPickedFiles = viewModel::clearPickedSourceFiles,
                                 onAddRule = viewModel::addRule,
                                 onRemoveRule = viewModel::removeRule,
                                 onMoveRule = viewModel::moveRule,
@@ -558,5 +630,38 @@ fun FileCraftApp(
                 )
             }
         }
+    }
+}
+
+private class OpenGalleryImagesContract : ActivityResultContract<String, List<Uri>>() {
+    override fun createIntent(context: Context, input: String): Intent {
+        val getContentIntent = Intent(Intent.ACTION_GET_CONTENT).apply {
+            type = "image/*"
+            addCategory(Intent.CATEGORY_OPENABLE)
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            putExtra(Intent.EXTRA_LOCAL_ONLY, false)
+        }
+        val galleryPickIntent = Intent(
+            Intent.ACTION_PICK,
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        ).apply {
+            type = "image/*"
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+        return Intent.createChooser(getContentIntent, input).apply {
+            putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(galleryPickIntent))
+        }
+    }
+
+    override fun parseResult(resultCode: Int, intent: Intent?): List<Uri> {
+        if (resultCode != Activity.RESULT_OK || intent == null) return emptyList()
+        val result = LinkedHashSet<Uri>()
+        intent.clipData?.let { clip ->
+            for (i in 0 until clip.itemCount) {
+                clip.getItemAt(i).uri?.let { result.add(it) }
+            }
+        }
+        intent.data?.let { result.add(it) }
+        return result.toList()
     }
 }

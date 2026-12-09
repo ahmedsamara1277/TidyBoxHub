@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.util.Log
@@ -14,6 +15,14 @@ import java.io.OutputStream
 import java.security.MessageDigest
 import kotlin.math.max
 import kotlin.math.roundToInt
+
+enum class QuickFolderTarget(val docPath: String) {
+    CAMERA("DCIM/Camera"),
+    DCIM("DCIM"),
+    PICTURES("Pictures"),
+    DOCUMENTS("Documents"),
+    DOWNLOADS("Download")
+}
 
 data class SafDirNode(
     val documentId: String,
@@ -98,6 +107,18 @@ object HashingEngine {
 class SafFileSystem(private val context: Context) {
 
     private val resolver: ContentResolver = context.contentResolver
+
+    companion object {
+        fun buildQuickFolderInitialUri(target: QuickFolderTarget): Uri? {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
+            return runCatching {
+                DocumentsContract.buildDocumentUri(
+                    "com.android.externalstorage.documents",
+                    "primary:${target.docPath}"
+                )
+            }.getOrNull()
+        }
+    }
 
     fun getTreeDisplayName(treeUri: Uri): String {
         return try {
@@ -573,5 +594,168 @@ class SafFileSystem(private val context: Context) {
             Log.w("SafFileSystem", "Failed loading thumbnail for $docId", e)
             null
         }
+    }
+
+    fun getSingleDocumentMetaWithMime(uri: Uri): Triple<String, Long, String> {
+        val mime = runCatching { resolver.getType(uri) }.getOrNull().orEmpty()
+        var name = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { null }
+            ?: if (mime.startsWith("image/", ignoreCase = true)) "photo.jpg" else "file"
+        var size = 0L
+        try {
+            resolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (nameIdx >= 0) {
+                        val queriedName = cursor.getString(nameIdx)
+                        if (!queriedName.isNullOrBlank()) name = queriedName
+                    }
+                    if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                        size = cursor.getLong(sizeIdx)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w("SafFileSystem", "Failed querying metadata for $uri", e)
+        }
+        if (size <= 0L) {
+            size = runCatching {
+                openDirectInputStream(uri)?.use { input ->
+                    val buf = ByteArray(16 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val r = input.read(buf)
+                        if (r <= 0) break
+                        total += r
+                    }
+                    total
+                } ?: 0L
+            }.getOrDefault(0L)
+        }
+        return Triple(name, size, mime)
+    }
+
+    fun decodeImageBoundsAndDHashDirect(uri: Uri): Triple<Long, Int, Int>? {
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        openDirectInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, boundsOpts)
+        } ?: return null
+
+        val origW = boundsOpts.outWidth
+        val origH = boundsOpts.outHeight
+        if (origW <= 0 || origH <= 0) return null
+
+        var sampleSize = 1
+        while (origW / sampleSize > 128 && origH / sampleSize > 128) {
+            sampleSize *= 2
+        }
+
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val decoded = openDirectInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, decodeOpts)
+        } ?: return null
+
+        return try {
+            val scaled = Bitmap.createScaledBitmap(decoded, 9, 8, true)
+            if (scaled !== decoded) decoded.recycle()
+            try {
+                val pixels = IntArray(72)
+                scaled.getPixels(pixels, 0, 9, 0, 0, 9, 8)
+                val luma = IntArray(72) { idx ->
+                    val c = pixels[idx]
+                    val r = (c shr 16) and 0xFF
+                    val g = (c shr 8) and 0xFF
+                    val b = c and 0xFF
+                    ((299 * r + 587 * g + 114 * b) / 1000)
+                }
+                val dHash = HashingEngine.computeDHashFromLuminance(luma)
+                Triple(dHash, origW, origH)
+            } finally {
+                scaled.recycle()
+            }
+        } catch (e: Exception) {
+            Log.e("SafFileSystem", "Failed computing direct dHash for $uri", e)
+            null
+        }
+    }
+
+    fun loadThumbnailBitmapDirect(uri: Uri, maxSizePx: Int = 240): Bitmap? {
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        openDirectInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, boundsOpts)
+        } ?: return null
+
+        val origW = boundsOpts.outWidth
+        val origH = boundsOpts.outHeight
+        if (origW <= 0 || origH <= 0) return null
+
+        var sampleSize = 1
+        val maxDim = max(origW, origH)
+        while (maxDim / sampleSize > maxSizePx * 2) {
+            sampleSize *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        return try {
+            openDirectInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            }
+        } catch (e: Exception) {
+            Log.w("SafFileSystem", "Failed loading direct thumbnail for $uri", e)
+            null
+        }
+    }
+
+    fun deleteDirectUri(uri: Uri): Boolean {
+        if (DocumentsContract.isDocumentUri(context, uri)) {
+            val deletedDoc = runCatching { DocumentsContract.deleteDocument(resolver, uri) }.getOrDefault(false)
+            if (deletedDoc) return true
+        }
+        return runCatching { resolver.delete(uri, null, null) > 0 }.getOrDefault(false)
+    }
+
+    fun copyDirectUriToFolder(
+        srcUri: Uri,
+        dstTreeUri: Uri,
+        dstParentDocId: String,
+        desiredName: String,
+        mimeType: String
+    ): Boolean {
+        val parentUri = DocumentsContract.buildDocumentUriUsingTree(dstTreeUri, dstParentDocId)
+        val resolvedMime = mimeType.ifBlank { "application/octet-stream" }
+        val newUri = try {
+            DocumentsContract.createDocument(resolver, parentUri, resolvedMime, desiredName)
+        } catch (e: Exception) {
+            Log.e("SafFileSystem", "Failed creating dest file $desiredName", e)
+            null
+        } ?: return false
+
+        val copied = try {
+            openDirectInputStream(srcUri)?.use { input ->
+                resolver.openOutputStream(newUri)?.use { output ->
+                    input.copyTo(output, bufferSize = 64 * 1024)
+                    output.flush()
+                    true
+                } ?: false
+            } ?: false
+        } catch (e: Exception) {
+            Log.e("SafFileSystem", "Failed copying direct file $desiredName", e)
+            false
+        }
+        if (!copied) {
+            runCatching { DocumentsContract.deleteDocument(resolver, newUri) }
+        }
+        return copied
     }
 }

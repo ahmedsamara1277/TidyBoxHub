@@ -28,7 +28,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,8 +55,7 @@ import com.example.ui.strings.AppStrings
 fun AuthScreen(
     strings: AppStrings,
     onToggleLanguage: () -> Unit,
-    onAuthSuccess: () -> Unit,
-    onContinueOffline: () -> Unit = {}
+    onAuthSuccess: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -223,16 +221,6 @@ fun AuthScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                     }
-                }
-
-                TextButton(
-                    onClick = onContinueOffline,
-                    modifier = Modifier.testTag("continue_offline_button")
-                ) {
-                    Text(
-                        text = strings.continueOfflineBtn,
-                        textAlign = TextAlign.Center
-                    )
                 }
             }
         }

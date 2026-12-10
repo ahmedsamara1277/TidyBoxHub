@@ -19,7 +19,6 @@ import com.example.model.LogEntry
 import com.example.model.LogLevel
 import com.example.model.PdfExtractResult
 import com.example.model.PickedPdfFile
-import com.example.model.PickedSourceFile
 import com.example.model.RuleType
 import com.example.model.SimilarImageGroup
 import com.example.model.SortingRule
@@ -48,7 +47,6 @@ data class FileCraftUiState(
     val selectedTab: WorkspaceTab = WorkspaceTab.DEDUP,
     val dryRunEnabled: Boolean = true,
     val folders: List<FolderEntry> = emptyList(),
-    val pickedFiles: List<PickedSourceFile> = emptyList(),
     val isBusy: Boolean = false,
     val progress: Float? = null,
     val progressLabel: String = "",
@@ -210,49 +208,6 @@ class FileCraftViewModel(application: Application) : AndroidViewModel(applicatio
     fun clearFolders() {
         _uiState.update { it.copy(folders = emptyList()) }
         viewModelScope.launch { prefs.saveFolderUris(emptyList()) }
-    }
-
-    fun addPickedSourceUris(uris: List<Uri>, isPhotoPicker: Boolean) {
-        if (uris.isEmpty()) return
-        val resolver = getApplication<Application>().contentResolver
-        val current = _uiState.value.pickedFiles.toMutableList()
-        var addedCount = 0
-        for (uri in uris) {
-            try {
-                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                    if (!isPhotoPicker) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0
-                resolver.takePersistableUriPermission(uri, flags)
-            } catch (_: SecurityException) {
-            }
-            val uriStr = uri.toString()
-            if (current.any { it.uriString == uriStr }) continue
-            val (name, size, mime) = engine.saf.getSingleDocumentMetaWithMime(uri)
-            current.add(
-                PickedSourceFile(
-                    uriString = uriStr,
-                    displayName = name,
-                    sizeBytes = size,
-                    mimeType = if (isPhotoPicker && mime.isBlank()) "image/*" else mime,
-                    isPhotoPicker = isPhotoPicker
-                )
-            )
-            addedCount++
-        }
-        if (addedCount > 0) {
-            _uiState.update { it.copy(pickedFiles = current) }
-            val label = if (isPhotoPicker) "صورة" else "ملف"
-            appendLog(LogLevel.INFO, "[+] تمت إضافة $addedCount $label للتحديد (الإجمالي: ${current.size}).")
-        }
-    }
-
-    fun removePickedSourceFile(uriString: String) {
-        _uiState.update { state ->
-            state.copy(pickedFiles = state.pickedFiles.filterNot { it.uriString == uriString })
-        }
-    }
-
-    fun clearPickedSourceFiles() {
-        _uiState.update { it.copy(pickedFiles = emptyList()) }
     }
 
     fun addPickedPdfUris(uris: List<Uri>) {
@@ -491,25 +446,13 @@ class FileCraftViewModel(application: Application) : AndroidViewModel(applicatio
     // =========================================================================
 
     fun startDedup() {
+        val roots = requireFolders() ?: return
         val state = _uiState.value
-        val roots = state.folders.map { Uri.parse(it.uriString) }
-        val picked = state.pickedFiles
-        if (roots.isEmpty() && picked.size < 2) {
-            val msg = if (picked.size == 1) {
-                "أضف مجلداً أو اختر ملفين/صورتين على الأقل للمقارنة / Add a folder or pick at least 2 files/photos"
-            } else {
-                "يرجى إضافة مجلد أو اختيار صور/ملفات أولاً / Add a folder or pick photos/files first"
-            }
-            appendLog(LogLevel.ERROR, "[-] $msg")
-            _uiState.update { it.copy(snackbarMessage = msg) }
-            return
-        }
         cleanEmptyAfterStopPending = state.dedupEmptyOnStop
         if (state.dedupMode == DedupMode.SIMILAR_IMAGES) {
             launchJob {
                 val groups = engine.scanSimilarImagesPlan(
                     rootUris = roots,
-                    pickedFiles = picked,
                     recursive = state.dedupRecursive,
                     threshold = state.similarityThreshold,
                     isCancelled = { stopFlag.get() },
@@ -527,7 +470,6 @@ class FileCraftViewModel(application: Application) : AndroidViewModel(applicatio
         launchJob {
             val (dups, reclaimBytes) = engine.scanDuplicatesPlan(
                 rootUris = roots,
-                pickedFiles = picked,
                 recursive = state.dedupRecursive,
                 isCancelled = { stopFlag.get() },
                 onProgress = { p, lbl -> _uiState.update { it.copy(progress = p, progressLabel = lbl) } },
@@ -641,28 +583,14 @@ class FileCraftViewModel(application: Application) : AndroidViewModel(applicatio
 
     suspend fun loadThumbnailBitmap(treeUriString: String, documentId: String): Bitmap? =
         withContext(Dispatchers.IO) {
-            if (treeUriString.isBlank()) {
-                engine.saf.loadThumbnailBitmapDirect(Uri.parse(documentId), maxSizePx = 220)
-            } else {
-                engine.saf.loadThumbnailBitmap(Uri.parse(treeUriString), documentId, maxSizePx = 220)
-            }
+            engine.saf.loadThumbnailBitmap(Uri.parse(treeUriString), documentId, maxSizePx = 220)
         }
 
     fun startSmartSort() {
+        val roots = requireFolders() ?: return
         val state = _uiState.value
-        val roots = state.folders.map { Uri.parse(it.uriString) }
-        if (roots.isEmpty()) {
-            val msg = if (state.pickedFiles.isNotEmpty()) {
-                "يرجى إضافة مجلد هدف واحد لحفظ الملفات المفرزة داخله / Add a destination folder for sorted files"
-            } else {
-                "يرجى إضافة مجلد واحد على الأقل / Please add at least one folder"
-            }
-            appendLog(LogLevel.ERROR, "[-] $msg")
-            _uiState.update { it.copy(snackbarMessage = msg) }
-            return
-        }
         launchJob {
-            val planned = engine.planSmartSort(roots, state.pickedFiles, state.sortRecursive, { stopFlag.get() }, ::appendLog)
+            val planned = engine.planSmartSort(roots, state.sortRecursive, { stopFlag.get() }, ::appendLog)
             if (stopFlag.get()) return@launchJob
             if (planned.isEmpty()) {
                 appendLog(LogLevel.INFO, "[✓] لا توجد ملفات جديدة للفرز.")
@@ -964,18 +892,8 @@ class FileCraftViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun startCustomRulesSort() {
+        val roots = requireFolders() ?: return
         val state = _uiState.value
-        val roots = state.folders.map { Uri.parse(it.uriString) }
-        if (roots.isEmpty()) {
-            val msg = if (state.pickedFiles.isNotEmpty()) {
-                "يرجى إضافة مجلد هدف واحد لحفظ الملفات المفرزة داخله / Add a destination folder for sorted files"
-            } else {
-                "يرجى إضافة مجلد واحد على الأقل / Please add at least one folder"
-            }
-            appendLog(LogLevel.ERROR, "[-] $msg")
-            _uiState.update { it.copy(snackbarMessage = msg) }
-            return
-        }
         if (state.rules.isEmpty()) {
             appendLog(LogLevel.ERROR, "[-] لا توجد قواعد. أضف قاعدة واحدة على الأقل قبل بدء الفرز.")
             _uiState.update { it.copy(snackbarMessage = "أضف قاعدة واحدة على الأقل / Add at least one rule") }
@@ -984,7 +902,6 @@ class FileCraftViewModel(application: Application) : AndroidViewModel(applicatio
         launchJob {
             val planned = engine.planCustomRulesSort(
                 rootUris = roots,
-                pickedFiles = state.pickedFiles,
                 rules = state.rules,
                 recursive = state.rulesRecursive,
                 unmatchedPolicy = state.rulesUnmatchedPolicy,

@@ -49,7 +49,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.engine.QuickFolderTarget
 import com.example.model.RuleType
 import com.example.model.UnmatchedPolicy
 import com.example.ui.FileCraftUiState
@@ -64,17 +63,8 @@ fun RulesScreen(
     state: FileCraftUiState,
     strings: AppStrings,
     onAddFolder: () -> Unit,
-    onAddQuickFolder: (QuickFolderTarget) -> Unit,
-    onAddAllFoldersSeq: () -> Unit,
-    autoContinuePicking: Boolean,
-    onToggleAutoContinue: (Boolean) -> Unit,
     onRemoveFolder: (String) -> Unit,
     onClearFolders: () -> Unit,
-    onPickPhotos: () -> Unit,
-    onPickGallery: () -> Unit,
-    onPickFiles: () -> Unit,
-    onRemovePickedFile: (String) -> Unit,
-    onClearPickedFiles: () -> Unit,
     onAddRule: (RuleType, String, String) -> Unit,
     onRemoveRule: (String) -> Unit,
     onMoveRule: (Int, Int) -> Unit,
@@ -104,18 +94,7 @@ fun RulesScreen(
             isBusy = state.isBusy,
             onAddFolderClick = onAddFolder,
             onRemoveFolder = onRemoveFolder,
-            onClearFolders = onClearFolders,
-            onAddQuickFolder = onAddQuickFolder,
-            onAddAllFoldersSeq = onAddAllFoldersSeq,
-            autoContinuePicking = autoContinuePicking,
-            onToggleAutoContinue = onToggleAutoContinue,
-            showFilePickers = true,
-            pickedFiles = state.pickedFiles,
-            onPickPhotos = onPickPhotos,
-            onPickGallery = onPickGallery,
-            onPickFiles = onPickFiles,
-            onRemovePickedFile = onRemovePickedFile,
-            onClearPickedFiles = onClearPickedFiles
+            onClearFolders = onClearFolders
         )
 
         // Rule Builder Card

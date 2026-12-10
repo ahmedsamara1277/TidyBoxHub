@@ -38,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.engine.QuickFolderTarget
 import com.example.ui.FileCraftUiState
 import com.example.ui.components.ModuleDescriptionBanner
 import com.example.ui.components.MultiFolderPickerCard
@@ -55,10 +54,6 @@ fun PdfScreen(
     onRemovePickedPdf: (String) -> Unit,
     onClearPickedPdfs: () -> Unit,
     onAddFolder: () -> Unit,
-    onAddQuickFolder: (QuickFolderTarget) -> Unit,
-    onAddAllFoldersSeq: () -> Unit,
-    autoContinuePicking: Boolean,
-    onToggleAutoContinue: (Boolean) -> Unit,
     onRemoveFolder: (String) -> Unit,
     onClearFolders: () -> Unit,
     onUpdateOptions: (Boolean?, Boolean?) -> Unit,
@@ -208,11 +203,7 @@ fun PdfScreen(
             isBusy = state.isBusy,
             onAddFolderClick = onAddFolder,
             onRemoveFolder = onRemoveFolder,
-            onClearFolders = onClearFolders,
-            onAddQuickFolder = onAddQuickFolder,
-            onAddAllFoldersSeq = onAddAllFoldersSeq,
-            autoContinuePicking = autoContinuePicking,
-            onToggleAutoContinue = onToggleAutoContinue
+            onClearFolders = onClearFolders
         )
 
         ElevatedCard(modifier = Modifier.fillMaxWidth()) {

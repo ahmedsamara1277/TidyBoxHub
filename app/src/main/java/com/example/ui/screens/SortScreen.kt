@@ -29,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import com.example.engine.QuickFolderTarget
 import com.example.ui.FileCraftUiState
 import com.example.ui.components.ModuleDescriptionBanner
 import com.example.ui.components.MultiFolderPickerCard
@@ -42,17 +41,8 @@ fun SortScreen(
     state: FileCraftUiState,
     strings: AppStrings,
     onAddFolder: () -> Unit,
-    onAddQuickFolder: (QuickFolderTarget) -> Unit,
-    onAddAllFoldersSeq: () -> Unit,
-    autoContinuePicking: Boolean,
-    onToggleAutoContinue: (Boolean) -> Unit,
     onRemoveFolder: (String) -> Unit,
     onClearFolders: () -> Unit,
-    onPickPhotos: () -> Unit,
-    onPickGallery: () -> Unit,
-    onPickFiles: () -> Unit,
-    onRemovePickedFile: (String) -> Unit,
-    onClearPickedFiles: () -> Unit,
     onUpdateOptions: (Boolean?, Boolean?) -> Unit,
     onStartSort: () -> Unit,
     modifier: Modifier = Modifier
@@ -93,18 +83,7 @@ fun SortScreen(
             isBusy = state.isBusy,
             onAddFolderClick = onAddFolder,
             onRemoveFolder = onRemoveFolder,
-            onClearFolders = onClearFolders,
-            onAddQuickFolder = onAddQuickFolder,
-            onAddAllFoldersSeq = onAddAllFoldersSeq,
-            autoContinuePicking = autoContinuePicking,
-            onToggleAutoContinue = onToggleAutoContinue,
-            showFilePickers = true,
-            pickedFiles = state.pickedFiles,
-            onPickPhotos = onPickPhotos,
-            onPickGallery = onPickGallery,
-            onPickFiles = onPickFiles,
-            onRemovePickedFile = onRemovePickedFile,
-            onClearPickedFiles = onClearPickedFiles
+            onClearFolders = onClearFolders
         )
 
         ElevatedCard(modifier = Modifier.fillMaxWidth()) {

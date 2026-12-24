@@ -69,7 +69,7 @@ jobs:
           python3 -c "from pathlib import Path; m = Path('android/app/src/main/AndroidManifest.xml'); t = m.read_text(encoding='utf-8') if m.exists() else ''; add = ['<uses-permission android:name=\"android.permission.READ_EXTERNAL_STORAGE\" android:maxSdkVersion=\"32\"/>', '<uses-permission android:name=\"android.permission.WRITE_EXTERNAL_STORAGE\" android:maxSdkVersion=\"32\"/>', '<uses-permission android:name=\"android.permission.READ_MEDIA_IMAGES\"/>', '<uses-permission android:name=\"android.permission.READ_MEDIA_VIDEO\"/>', '<uses-permission android:name=\"android.permission.READ_MEDIA_AUDIO\"/>']; [t := t.replace('<application', line + '\n    <application', 1) for line in add if line.split('\"')[1] not in t and '<application' in t]; m.write_text(t, encoding='utf-8') if m.exists() else None"
           dart analyze
           flutter doctor -v
-          flutter build apk --release --no-pub
+          flutter build apk --release --no-pub --no-tree-shake-icons
       - name: Hash APK
         run: |
           APK_PATH="mobile_flutter/build/app/outputs/flutter-apk/app-release.apk"

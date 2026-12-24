@@ -17,7 +17,7 @@ class TidyBoxHubApp extends StatelessWidget {
   Widget build(BuildContext context) {
     const primary = Color(0xFF0F4C81);
     return MaterialApp(
-      title: 'TidyBoxHub Suite',
+      title: 'TidyBoxHub',
       debugShowCheckedModeBanner: false,
       themeMode: ThemeMode.light,
       theme: ThemeData(
@@ -62,7 +62,7 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
   int _minSizeKb = 0;
   String _selectedCategory = 'ALL';
   bool _busy = false;
-  String _status = 'اختر مجلداً أو أدخل مساراً مباشراً لبدء الفحص';
+  String _status = 'اختر مجلداً آمناً لبدء الفحص';
 
   ScanReport? _report;
   List<MoveActionItem> _plan = [];
@@ -71,16 +71,20 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
   @override
   void initState() {
     super.initState();
-    _initDefaultPath();
+    _initSafePath();
     _refreshUndoJournal();
   }
 
-  Future<void> _initDefaultPath() async {
+  Future<void> _initSafePath() async {
     try {
       final dir = await getApplicationDocumentsDirectory();
       if (!mounted) return;
-      if (_pathCtrl.text.trim().isEmpty) {
-        _pathCtrl.text = dir.path;
+      final candidate = dir.path.trim();
+      if (candidate.isNotEmpty && candidate != '/') {
+        setState(() {
+          _pathCtrl.text = candidate;
+          _status = 'المسار الافتراضي الآمن جاهز: $candidate';
+        });
       }
     } catch (_) {}
   }
@@ -112,11 +116,23 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
     return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
   }
 
+  Future<void> _setQuickPath(String path) async {
+    final d = Directory(path);
+    if (!await d.exists()) {
+      setState(() => _status = 'المجلد غير متاح على هذا الجهاز: $path');
+      return;
+    }
+    setState(() {
+      _pathCtrl.text = path;
+      _status = 'تم تحديد: $path';
+    });
+  }
+
   Future<void> _pickFolder() async {
     try {
       final dir = await FilePicker.platform.getDirectoryPath(dialogTitle: 'اختر مجلد الفحص');
-      if (dir == null || dir.trim().isEmpty) {
-        setState(() => _status = 'لم يتم اختيار مجلد (يمكنك لصق مسار مباشر ثم الضغط على فحص)');
+      if (dir == null || dir.trim().isEmpty || dir.trim() == '/') {
+        setState(() => _status = 'لم يتم اختيار مجلد صالح (تجنب /)');
         return;
       }
       setState(() {
@@ -125,20 +141,20 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
       });
       await _scanPath(dir);
     } catch (e) {
-      setState(() => _status = 'تعذر فتح منتقي المجلدات: $e — استخدم المسار المباشر');
+      setState(() => _status = 'تعذر فتح منتقي المجلدات: $e');
     }
   }
 
   Future<void> _scanPath(String rawPath) async {
     final dirPath = rawPath.trim();
-    if (dirPath.isEmpty) {
-      setState(() => _status = 'الرجاء اختيار مجلد أو إدخال مسار صالح');
+    if (dirPath.isEmpty || dirPath == '/') {
+      setState(() => _status = 'ممنوع فحص جذر النظام /. اختر مجلد التطبيق أو Download');
       return;
     }
 
     final targetDir = Directory(dirPath);
     if (!await targetDir.exists()) {
-      setState(() => _status = 'المجلد غير موجود أو غير متاح للوصول المباشر: $dirPath');
+      setState(() => _status = 'المجلد غير موجود أو غير مسموح: $dirPath');
       return;
     }
 
@@ -159,7 +175,7 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
         excludePatterns: excludes,
         onProgress: (count, name) {
           if (!mounted) return;
-          setState(() => _status = 'تم فحص $count ملف • $name');
+          setState(() => _status = 'فحص $count ملف • $name');
         },
       );
       final plan = TidyEngine.buildDryRunPlan(
@@ -171,12 +187,12 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
         _report = report;
         _plan = plan;
         _busy = false;
-        _status = 'اكتمل الفحص: ${report.totalFiles} ملف • ${report.duplicateCount} مكرر';
+        _status = 'اكتمل: ${report.totalFiles} ملف • ${report.duplicateCount} مكرر';
       });
     } catch (e) {
       setState(() {
         _busy = false;
-        _status = 'خطأ أثناء قراءة المجلد: $e';
+        _status = 'تعذر قراءة المجلد: $e';
       });
     }
   }
@@ -187,7 +203,7 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('تأكيد تنفيذ خطة التنظيم'),
-        content: Text('سيتم نقل ${_plan.length} عنصر مع حفظ سجل Undo للتراجع.'),
+        content: Text('سيتم نقل ${_plan.length} عنصر مع حفظ سجل Undo.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('تنفيذ')),
@@ -205,14 +221,14 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
     setState(() {
       _busy = false;
       _plan = [];
-      _status = 'تم نقل ${batch.moves.length} ملف • متاح للتراجع';
+      _status = 'تم نقل ${batch.moves.length} ملف';
     });
   }
 
   Future<void> _undo(UndoBatch batch) async {
     setState(() {
       _busy = true;
-      _status = 'جاري التراجع عن الدفعة ${batch.batchId}...';
+      _status = 'جاري التراجع...';
     });
     final restored = await TidyEngine.undoBatch(batch, await _journalFile());
     await _refreshUndoJournal();
@@ -231,28 +247,28 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
     await File(p.join(dir.path, 'tidyboxhub_report.html')).writeAsString(TidyEngine.exportHtmlReport(_report!));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('تم تصدير JSON + CSV + HTML إلى ${dir.path}')),
+      SnackBar(content: Text('تم التصدير إلى ${dir.path}')),
     );
   }
 
-  IconData _categoryIcon(String cat) {
+  String _catBadge(String cat) {
     switch (cat) {
       case 'Documents':
-        return Icons.description_outlined;
+        return 'DOC';
       case 'Images':
-        return Icons.image_outlined;
+        return 'IMG';
       case 'Archives':
-        return Icons.folder_zip_outlined;
+        return 'ZIP';
       case 'Media':
-        return Icons.movie_outlined;
+        return 'MED';
       case 'Code':
-        return Icons.code;
+        return 'CODE';
       case 'Invoices':
-        return Icons.receipt_long_outlined;
+        return 'INV';
       case 'Quarantine':
-        return Icons.shield_outlined;
+        return 'QRN';
       default:
-        return Icons.insert_drive_file_outlined;
+        return 'FILE';
     }
   }
 
@@ -271,15 +287,14 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('TidyBoxHub Suite', style: TextStyle(fontWeight: FontWeight.w700)),
+          title: const Text('TidyBoxHub', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
           actions: [
-            IconButton(
-              tooltip: 'تصدير التقارير',
+            TextButton(
               onPressed: _report == null || _busy ? null : _exportReports,
-              icon: const Icon(Icons.download_outlined),
+              child: const Text('تصدير'),
             ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+              padding: const EdgeInsets.only(left: 8),
               child: FilledButton(
                 onPressed: _plan.isEmpty || _busy ? null : _executePlanWithUndo,
                 child: Text('تنفيذ (${_plan.length})'),
@@ -288,6 +303,8 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
           ],
           bottom: TabBar(
             controller: _tabs,
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
             tabs: [
               Tab(text: 'الملفات (${filtered.length})'),
               Tab(text: 'المكررات (${dups.length})'),
@@ -318,11 +335,10 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
                               ),
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          OutlinedButton.icon(
+                          const SizedBox(width: 6),
+                          OutlinedButton(
                             onPressed: _busy ? null : _pickFolder,
-                            icon: const Icon(Icons.folder_open),
-                            label: const Text('اختيار'),
+                            child: const Text('اختيار'),
                           ),
                           const SizedBox(width: 6),
                           FilledButton(
@@ -331,7 +347,26 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
                           ),
                         ],
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          ActionChip(
+                            label: const Text('مجلد التطبيق'),
+                            onPressed: _busy ? null : _initSafePath,
+                          ),
+                          ActionChip(
+                            label: const Text('Download'),
+                            onPressed: _busy ? null : () => _setQuickPath('/storage/emulated/0/Download'),
+                          ),
+                          ActionChip(
+                            label: const Text('Documents'),
+                            onPressed: _busy ? null : () => _setQuickPath('/storage/emulated/0/Documents'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
                       Row(
                         children: [
                           Expanded(
@@ -340,7 +375,6 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
                               onChanged: (_) => setState(() {}),
                               decoration: const InputDecoration(
                                 isDense: true,
-                                prefixIcon: Icon(Icons.search),
                                 hintText: 'بحث بالاسم أو SHA-256',
                                 border: OutlineInputBorder(),
                               ),
@@ -352,7 +386,6 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
                               controller: _excludeCtrl,
                               decoration: const InputDecoration(
                                 isDense: true,
-                                prefixIcon: Icon(Icons.block),
                                 hintText: 'استثناءات (tmp, cache)',
                                 border: OutlineInputBorder(),
                               ),
@@ -360,7 +393,7 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
                           ),
                         ],
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 8),
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
@@ -394,7 +427,7 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
                       const SizedBox(height: 8),
                       Align(
                         alignment: Alignment.centerRight,
-                        child: Text(_status, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+                        child: Text(_status, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                       ),
                     ],
                   ),
@@ -403,7 +436,7 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
             ),
             if (_report != null)
               SizedBox(
-                height: 76,
+                height: 74,
                 child: ListView(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -412,34 +445,6 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
                     _StatTile(label: 'الحجم', value: _fmtBytes(_report!.totalBytes)),
                     _StatTile(label: 'المكررات', value: '${_report!.duplicateCount}'),
                     _StatTile(label: 'توفير متوقع', value: _fmtBytes(_report!.reclaimedBytes)),
-                  ],
-                ),
-              ),
-            if (_report != null && _report!.categoryCounts.isNotEmpty)
-              SizedBox(
-                height: 46,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(left: 6),
-                      child: ChoiceChip(
-                        label: const Text('الكل'),
-                        selected: _selectedCategory == 'ALL',
-                        onSelected: (_) => setState(() => _selectedCategory = 'ALL'),
-                      ),
-                    ),
-                    ..._report!.categoryCounts.entries.map(
-                      (e) => Padding(
-                        padding: const EdgeInsets.only(left: 6),
-                        child: ChoiceChip(
-                          label: Text('${e.key} (${e.value})'),
-                          selected: _selectedCategory == e.key,
-                          onSelected: (_) => setState(() => _selectedCategory = e.key),
-                        ),
-                      ),
-                    ),
                   ],
                 ),
               ),
@@ -455,9 +460,13 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
                       return Card(
                         margin: const EdgeInsets.only(bottom: 8),
                         child: ListTile(
-                          leading: Icon(_categoryIcon(e.category)),
+                          leading: CircleAvatar(
+                            radius: 18,
+                            backgroundColor: const Color(0xFFE6EEF6),
+                            child: Text(_catBadge(e.category), style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
+                          ),
                           title: Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                          subtitle: Text('${e.category} • ${_fmtBytes(e.sizeBytes)} • ${e.fullHash.substring(0, 12)}'),
+                          subtitle: Text('${e.category} • ${_fmtBytes(e.sizeBytes)}'),
                           trailing: e.isDuplicate ? const Chip(label: Text('مكرر')) : null,
                         ),
                       );
@@ -471,7 +480,6 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
                       return Card(
                         margin: const EdgeInsets.only(bottom: 8),
                         child: ListTile(
-                          leading: const Icon(Icons.copy_all_outlined),
                           title: Text(e.name),
                           subtitle: Text('${e.similarityReason ?? "Duplicate"} → ${e.duplicateOf ?? ""}'),
                         ),
@@ -486,7 +494,6 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
                       return Card(
                         margin: const EdgeInsets.only(bottom: 8),
                         child: ListTile(
-                          leading: Icon(_categoryIcon(item.category)),
                           title: Text('[${item.category}] ${p.basename(item.from)}'),
                           subtitle: Text('${item.from}\n→ ${item.to}'),
                           isThreeLine: true,
@@ -502,7 +509,6 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
                       return Card(
                         margin: const EdgeInsets.only(bottom: 8),
                         child: ListTile(
-                          leading: const Icon(Icons.history),
                           title: Text('دفعة #${b.batchId} (${b.moves.length} ملف)'),
                           subtitle: Text(b.createdAtIso),
                           trailing: FilledButton.tonal(
@@ -532,7 +538,7 @@ class _StatTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 136,
+      width: 132,
       margin: const EdgeInsets.only(left: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
@@ -546,7 +552,7 @@ class _StatTile extends StatelessWidget {
         children: [
           Text(label, style: const TextStyle(fontSize: 12, color: Color(0xFF526071))),
           const SizedBox(height: 2),
-          Text(value, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Color(0xFF0F4C81))),
+          Text(value, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF0F4C81))),
         ],
       ),
     );

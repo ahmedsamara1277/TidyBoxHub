@@ -15,7 +15,11 @@ jobs:
         with:
           python-version: "3.12"
           cache: "pip"
-      - run: pip install -r desktop/requirements-build.txt
+      - name: Install build deps (binary wheels only for pymupdf)
+        run: |
+          python -m pip install --upgrade pip
+          pip install --only-binary=:all: pymupdf==1.28.2
+          pip install "pyinstaller>=6.0.0" "pillow>=10.0.0"
       - name: Build Windows executable
         working-directory: desktop
         run: >
@@ -43,7 +47,12 @@ jobs:
         with:
           python-version: "3.12"
           cache: "pip"
-      - run: pip install -r desktop/requirements-build.txt
+      - name: Install build deps (binary wheels — avoid source build hang)
+        run: |
+          python -m pip install --upgrade pip
+          pip install --only-binary=:all: pymupdf==1.28.2
+          pip install "pyinstaller>=6.0.0" "pillow>=10.0.0"
+          python -c "import fitz; print('PyMuPDF', fitz.version)"
       - name: Build macOS 12+ app (x86_64)
         working-directory: desktop
         run: |

@@ -29,7 +29,7 @@ class TidyBoxHubApp extends StatelessWidget {
           surface: const Color(0xFF0B1120),
         ),
         scaffoldBackgroundColor: const Color(0xFF070C17),
-        cardTheme: CardThemeData(
+        cardTheme: CardTheme(
           color: const Color(0xFF111827),
           elevation: 0,
           shape: RoundedRectangleBorder(
@@ -235,7 +235,7 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: const Color(0xFF38BDF8).withValues(alpha: 0.16),
+                color: const Color(0xFF38BDF8).withAlpha(41),
                 borderRadius: BorderRadius.circular(10),
               ),
               child: const Icon(Icons.auto_awesome_mosaic_rounded, color: Color(0xFF38BDF8), size: 20),
@@ -510,7 +510,7 @@ class _StatCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: const Color(0xFF111827),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: accent.withValues(alpha: 0.35)),
+        border: Border.all(color: accent.withAlpha(89)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

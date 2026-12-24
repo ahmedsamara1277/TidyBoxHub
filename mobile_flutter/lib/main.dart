@@ -1,10 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:crypto/crypto.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'engine/tidy_engine.dart';
 
 void main() {
   runApp(const TidyBoxHubApp());
@@ -16,179 +16,278 @@ class TidyBoxHubApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'TidyBoxHub',
+      title: 'TidyBoxHub Suite',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
-      home: const OrganizerScreen(),
+      home: const TidySuiteScreen(),
     );
   }
 }
 
-class ScanItem {
-  final String path;
-  final String category;
-  final String sha256;
-  final int size;
-  final bool isDuplicate;
-
-  ScanItem({
-    required this.path,
-    required this.category,
-    required this.sha256,
-    required this.size,
-    required this.isDuplicate,
-  });
-}
-
-class OrganizerScreen extends StatefulWidget {
-  const OrganizerScreen({super.key});
+class TidySuiteScreen extends StatefulWidget {
+  const TidySuiteScreen({super.key});
 
   @override
-  State<OrganizerScreen> createState() => _OrganizerScreenState();
+  State<TidySuiteScreen> createState() => _TidySuiteScreenState();
 }
 
-class _OrganizerScreenState extends State<OrganizerScreen> {
-  String? _selectedDir;
-  bool _scanning = false;
-  List<ScanItem> _items = [];
-  String _status = 'اختر مجلداً لبدء الفحص وكشف التكرارات';
+class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProviderStateMixin {
+  late final TabController _tabs = TabController(length: 4, vsync: this);
+  final List<TidyRule> _rules = TidyEngine.defaultRules();
+  final TextEditingController _excludeCtrl = TextEditingController();
 
-  static const Map<String, List<String>> _categories = {
-    'Documents': ['.pdf', '.doc', '.docx', '.xls', '.xlsx', '.csv', '.txt', '.md'],
-    'Images': ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.heic'],
-    'Archives': ['.zip', '.rar', '.7z', '.tar', '.gz'],
-    'Media': ['.mp4', '.mov', '.mkv', '.mp3', '.wav'],
-    'Code': ['.py', '.js', '.ts', '.dart', '.json', '.html', '.css'],
-  };
+  DedupMode _mode = DedupMode.exactContent;
+  bool _quarantineDuplicates = true;
+  int _minSizeKb = 0;
+  bool _busy = false;
+  String _status = 'جاهز — اختر مجلداً للفحص الكامل (Dry-Run + SHA-256 + Rules + Undo)';
 
-  String _detectCategory(String ext) {
-    final lower = ext.toLowerCase();
-    for (final entry in _categories.entries) {
-      if (entry.value.contains(lower)) return entry.key;
-    }
-    return 'Other';
+  ScanReport? _report;
+  List<MoveActionItem> _plan = [];
+  List<UndoBatch> _undoBatches = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshUndoJournal();
   }
 
-  Future<void> _pickAndScan() async {
-    final dir = await FilePicker.platform.getDirectoryPath(dialogTitle: 'Select TidyBoxHub Folder');
+  @override
+  void dispose() {
+    _tabs.dispose();
+    _excludeCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<File> _journalFile() async {
+    final dir = await getApplicationDocumentsDirectory();
+    return File(p.join(dir.path, 'tidyboxhub_undo_journal.json'));
+  }
+
+  Future<void> _refreshUndoJournal() async {
+    final batches = await TidyEngine.loadUndoJournal(await _journalFile());
+    if (!mounted) return;
+    setState(() => _undoBatches = batches);
+  }
+
+  Future<void> _scanAndPreview() async {
+    final dir = await FilePicker.platform.getDirectoryPath(dialogTitle: 'Select Folder');
     if (dir == null) return;
 
     setState(() {
-      _selectedDir = dir;
-      _scanning = true;
-      _items = [];
-      _status = 'جاري فحص الملفات وحساب SHA-256...';
+      _busy = true;
+      _status = 'جاري الفحص...';
     });
 
-    final seenHashes = <String>{};
-    final results = <ScanItem>[];
+    final excludes = _excludeCtrl.text.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
 
     try {
-      final root = Directory(dir);
-      if (await root.exists()) {
-        await for (final entity in root.list(recursive: true, followLinks: false)) {
-          if (entity is File) {
-            final bytes = await entity.readAsBytes();
-            final digest = sha256.convert(bytes).toString();
-            final isDup = seenHashes.contains(digest);
-            seenHashes.add(digest);
-            results.add(ScanItem(
-              path: entity.path,
-              category: _detectCategory(p.extension(entity.path)),
-              sha256: digest,
-              size: bytes.length,
-              isDuplicate: isDup,
-            ));
-          }
-        }
-      }
+      final report = await TidyEngine.scanDirectory(
+        dir,
+        rules: _rules,
+        mode: _mode,
+        minSizeBytes: _minSizeKb * 1024,
+        excludePatterns: excludes,
+        onProgress: (count, name) {
+          if (!mounted) return;
+          setState(() => _status = 'تم فحص $count ملف — $name');
+        },
+      );
+      final plan = TidyEngine.buildDryRunPlan(
+        report,
+        p.join(dir, 'TidyBoxHub_Organized'),
+        quarantineDuplicates: _quarantineDuplicates,
+      );
+      setState(() {
+        _report = report;
+        _plan = plan;
+        _busy = false;
+        _status = 'ملفات: ${report.totalFiles} | مكررات: ${report.duplicateCount} | خطة Dry-Run: ${plan.length}';
+      });
     } catch (e) {
       setState(() {
-        _scanning = false;
-        _status = 'تعذر الوصول الكامل للمجلد (تحقق من صلاحيات النظام): $e';
+        _busy = false;
+        _status = 'خطأ أثناء الفحص: $e';
       });
-      return;
     }
+  }
 
+  Future<void> _executePlanWithUndo() async {
+    if (_plan.isEmpty) return;
     setState(() {
-      _items = results;
-      _scanning = false;
-      final dupCount = results.where((x) => x.isDuplicate).length;
-      _status = 'اكتمل الفحص: ${results.length} ملف | تكرارات: $dupCount';
+      _busy = true;
+      _status = 'جاري تنفيذ الخطة وتسجيل Undo Journal...';
+    });
+    final batch = await TidyEngine.executePlan(_plan, undoJournalFile: await _journalFile());
+    await _refreshUndoJournal();
+    setState(() {
+      _busy = false;
+      _plan = [];
+      _status = 'تم تنفيذ ${batch.moves.length} عملية — يمكنك التراجع من تبويب Undo';
     });
   }
 
-  Future<void> _exportReport() async {
-    if (_items.isEmpty) return;
+  Future<void> _undo(UndoBatch batch) async {
+    setState(() {
+      _busy = true;
+      _status = 'جاري التراجع عن الدفعة ${batch.batchId}...';
+    });
+    final restored = await TidyEngine.undoBatch(batch, await _journalFile());
+    await _refreshUndoJournal();
+    setState(() {
+      _busy = false;
+      _status = 'تم استعادة $restored ملفاً';
+    });
+  }
+
+  Future<void> _exportReports() async {
+    if (_report == null) return;
     final dir = await getApplicationDocumentsDirectory();
-    final outFile = File(p.join(dir.path, 'tidyboxhub_report.json'));
-    final payload = _items.map((x) => {
-      'path': x.path,
-      'category': x.category,
-      'sha256': x.sha256,
-      'size': x.size,
-      'duplicate': x.isDuplicate,
-    }).toList();
-    await outFile.writeAsString(const JsonEncoder.withIndent('  ').convert(payload));
+    final jsonFile = File(p.join(dir.path, 'tidyboxhub_report.json'));
+    final csvFile = File(p.join(dir.path, 'tidyboxhub_report.csv'));
+    final htmlFile = File(p.join(dir.path, 'tidyboxhub_report.html'));
+
+    await jsonFile.writeAsString(const JsonEncoder.withIndent('  ').convert(_report!.toJson()));
+    await csvFile.writeAsString(TidyEngine.exportCsv(_report!));
+    await htmlFile.writeAsString(TidyEngine.exportHtmlReport(_report!));
+
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('تم حفظ التقرير: ${outFile.path}')),
+      SnackBar(content: Text('تم تصدير JSON + CSV + HTML إلى ${dir.path}')),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final entries = _report?.entries ?? const <FileEntry>[];
+    final dups = entries.where((e) => e.isDuplicate).toList();
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('TidyBoxHub Mobile'),
+        title: const Text('TidyBoxHub Full Parity'),
         actions: [
-          IconButton(onPressed: _items.isEmpty ? null : _exportReport, icon: const Icon(Icons.download)),
+          IconButton(onPressed: _report == null || _busy ? null : _exportReports, icon: const Icon(Icons.file_download)),
+          IconButton(onPressed: _plan.isEmpty || _busy ? null : _executePlanWithUndo, icon: const Icon(Icons.play_arrow)),
         ],
+        bottom: TabBar(
+          controller: _tabs,
+          tabs: [
+            Tab(text: 'فحص (${entries.length})'),
+            Tab(text: 'مكررات (${dups.length})'),
+            Tab(text: 'Dry-Run (${_plan.length})'),
+            Tab(text: 'Undo (${_undoBatches.length})'),
+          ],
+        ),
       ),
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
+            padding: const EdgeInsets.all(10),
+            child: Column(
               children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: _scanning ? null : _pickAndScan,
-                    icon: const Icon(Icons.folder_open),
-                    label: const Text('فحص مجلد'),
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: _busy ? null : _scanAndPreview,
+                        icon: const Icon(Icons.folder_open),
+                        label: const Text('فحص + معاينة Dry-Run'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    DropdownButton<DedupMode>(
+                      value: _mode,
+                      items: const [
+                        DropdownMenuItem(value: DedupMode.exactContent, child: Text('SHA-256')),
+                        DropdownMenuItem(value: DedupMode.similarImages, child: Text('dHash صور')),
+                      ],
+                      onChanged: _busy ? null : (v) => setState(() => _mode = v ?? DedupMode.exactContent),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _excludeCtrl,
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                          labelText: 'استثناءات (مفصولة بفاصلة)',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilterChip(
+                      label: const Text('عزل المكررات'),
+                      selected: _quarantineDuplicates,
+                      onSelected: (v) => setState(() => _quarantineDuplicates = v),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: Text(_status, style: const TextStyle(fontWeight: FontWeight.w600)),
-            ),
+            child: Align(alignment: Alignment.centerRight, child: Text(_status)),
           ),
-          if (_selectedDir != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: Text(_selectedDir!, style: const TextStyle(fontSize: 12, color: Colors.grey)),
-              ),
-            ),
-          if (_scanning) const LinearProgressIndicator(),
+          if (_busy) const LinearProgressIndicator(),
           Expanded(
-            child: ListView.builder(
-              itemCount: _items.length,
-              itemBuilder: (context, i) {
-                final item = _items[i];
-                return ListTile(
-                  leading: Icon(item.isDuplicate ? Icons.copy : Icons.insert_drive_file),
-                  title: Text(p.basename(item.path), maxLines: 1, overflow: TextOverflow.ellipsis),
-                  subtitle: Text('${item.category} • ${item.size} B • ${item.sha256.substring(0, 10)}...'),
-                  trailing: item.isDuplicate ? const Chip(label: Text('مكرر')) : null,
-                );
-              },
+            child: TabBarView(
+              controller: _tabs,
+              children: [
+                ListView.builder(
+                  itemCount: entries.length,
+                  itemBuilder: (_, i) {
+                    final e = entries[i];
+                    return ListTile(
+                      leading: Icon(e.isDuplicate ? Icons.copy : Icons.description),
+                      title: Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text('${e.category} • ${e.sizeBytes} B • ${e.fullHash.substring(0, 10)}'),
+                      trailing: e.isDuplicate ? const Chip(label: Text('مكرر')) : null,
+                    );
+                  },
+                ),
+                ListView.builder(
+                  itemCount: dups.length,
+                  itemBuilder: (_, i) {
+                    final e = dups[i];
+                    return ListTile(
+                      leading: const Icon(Icons.copy),
+                      title: Text(e.name),
+                      subtitle: Text('${e.similarityReason ?? "Dup"} → ${e.duplicateOf ?? ""}'),
+                    );
+                  },
+                ),
+                ListView.builder(
+                  itemCount: _plan.length,
+                  itemBuilder: (_, i) {
+                    final item = _plan[i];
+                    return ListTile(
+                      leading: const Icon(Icons.swap_horiz),
+                      title: Text('[${item.category}] ${p.basename(item.from)}'),
+                      subtitle: Text('${item.from}  →  ${item.to}'),
+                    );
+                  },
+                ),
+                ListView.builder(
+                  itemCount: _undoBatches.length,
+                  itemBuilder: (_, i) {
+                    final b = _undoBatches[i];
+                    return ListTile(
+                      leading: const Icon(Icons.history),
+                      title: Text('دفعة ${b.batchId} (${b.moves.length} ملف)'),
+                      subtitle: Text(b.createdAtIso),
+                      trailing: TextButton(
+                        onPressed: _busy ? null : () => _undo(b),
+                        child: const Text('تراجع'),
+                      ),
+                    );
+                  },
+                ),
+              ],
             ),
           ),
         ],

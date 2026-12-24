@@ -23,7 +23,9 @@ jobs:
           path: desktop/dist/TidyBoxHub.exe
 
   build-macos:
-    runs-on: macos-13
+    runs-on: macos-15-intel
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -31,8 +33,10 @@ jobs:
           python-version: "3.12"
       - run: pip install -r desktop/requirements.txt pyinstaller
       - working-directory: desktop
-        run: pyinstaller --noconfirm --windowed --name TidyBoxHub filecraft_desktop.py
+        run: |
+          pyinstaller --noconfirm --windowed --target-arch x86_64 --osx-bundle-identifier com.tidyboxhub.desktop --name TidyBoxHub filecraft_desktop.py
+          ditto -c -k --sequesterRsrc --keepParent dist/TidyBoxHub.app dist/TidyBoxHub-macOS-12.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: TidyBoxHub-macOS-app
-          path: desktop/dist/TidyBoxHub.app
+          name: TidyBoxHub-macOS-12-app
+          path: desktop/dist/TidyBoxHub-macOS-12.zip

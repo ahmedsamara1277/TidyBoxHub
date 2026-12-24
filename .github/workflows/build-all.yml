@@ -61,7 +61,7 @@ jobs:
             echo "found=true" >> "$GITHUB_OUTPUT"
           else
             echo "found=false" >> "$GITHUB_OUTPUT"
-            echo "No Android project found; skipping build."
+            echo "MISSING_ANDROID_PROJECT"
           fi
       - uses: actions/setup-java@v4
         if: steps.check_android.outputs.found == 'true'
@@ -97,7 +97,7 @@ jobs:
             echo "found=true" >> "$GITHUB_OUTPUT"
           else
             echo "found=false" >> "$GITHUB_OUTPUT"
-            echo "No iOS project found; skipping build."
+            echo "MISSING_IOS_PROJECT"
           fi
       - name: Build unsigned iOS archive
         if: steps.check_ios.outputs.found == 'true'
@@ -108,6 +108,21 @@ jobs:
         with:
           name: TidyBoxHub-iOS-build
           path: mobile/build/ios/iphoneos/*.app
+
+  audit-targets:
+    needs: [build-windows, build-macos, build-android, build-ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Audit repo targets
+        run: |
+          echo "=== AUDIT REPORT ==="
+          echo "web/index.html: $(test -f web/index.html && echo OK || echo MISSING)"
+          echo "desktop/filecraft_desktop.py: $(test -f desktop/filecraft_desktop.py && echo OK || echo MISSING)"
+          echo "android_project: $( (test -f mobile/pubspec.yaml || test -f gradlew || test -f app/build.gradle.kts || test -f app/build.gradle) && echo OK || echo MISSING )"
+          echo "ios_project: $( (test -f mobile/pubspec.yaml && test -d mobile/ios) && echo OK || echo MISSING )"
+          ls -la
+          ls -la app mobile ios 2>/dev/null || true
 
   publish-release:
     needs: [build-windows, build-macos, build-android, build-ios]

@@ -51,22 +51,35 @@ jobs:
             desktop/dist/TidyBoxHub-macOS-12.zip.sha256
 
   build-android:
-    if: hashFiles('app/build.gradle.kts', 'app/build.gradle', 'mobile/pubspec.yaml') != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check Android project
+        id: check_android
+        run: |
+          if [ -f "mobile/pubspec.yaml" ] || [ -f "gradlew" ] || [ -f "app/build.gradle.kts" ] || [ -f "app/build.gradle" ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "No Android project found; skipping build."
+          fi
       - uses: actions/setup-java@v4
+        if: steps.check_android.outputs.found == 'true'
         with:
           distribution: temurin
           java-version: "17"
-      - uses: actions/android-setup@v3
-      - run: |
+      - uses: android-actions/setup-android@v3
+        if: steps.check_android.outputs.found == 'true'
+      - name: Build APK
+        if: steps.check_android.outputs.found == 'true'
+        run: |
           if [ -f "mobile/pubspec.yaml" ]; then
             cd mobile && flutter build apk --release
           else
             chmod +x gradlew && ./gradlew assembleRelease
           fi
       - uses: actions/upload-artifact@v4
+        if: steps.check_android.outputs.found == 'true'
         with:
           name: TidyBoxHub-Android-apk
           path: |
@@ -74,22 +87,30 @@ jobs:
             app/build/outputs/apk/release/*.apk
 
   build-ios:
-    if: hashFiles('mobile/pubspec.yaml', 'ios/Runner.xcodeproj/project.pbxproj') != ''
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Build unsigned iOS archive (requires signing secrets for store release)
+      - name: Check iOS project
+        id: check_ios
         run: |
-          if [ -f "mobile/pubspec.yaml" ]; then
-            cd mobile && flutter build ios --release --no-codesign
+          if [ -f "mobile/pubspec.yaml" ] && [ -d "mobile/ios" ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "No iOS project found; skipping build."
           fi
+      - name: Build unsigned iOS archive
+        if: steps.check_ios.outputs.found == 'true'
+        run: |
+          cd mobile && flutter build ios --release --no-codesign
       - uses: actions/upload-artifact@v4
+        if: steps.check_ios.outputs.found == 'true'
         with:
           name: TidyBoxHub-iOS-build
           path: mobile/build/ios/iphoneos/*.app
 
   publish-release:
-    needs: [build-windows, build-macos]
+    needs: [build-windows, build-macos, build-android, build-ios]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:

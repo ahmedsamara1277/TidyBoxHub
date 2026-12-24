@@ -454,7 +454,7 @@ class TidyEngine {
     if (!await journalFile.exists()) return [];
     try {
       final raw = jsonDecode(await journalFile.readAsString()) as List;
-      return raw.map((e) => UndoBatch.fromJson(e as Map)).toList();
+      return raw.map((e) => UndoBatch.fromJson(Map<String, dynamic>.from(e as Map))).toList();
     } catch (_) {
       return [];
     }

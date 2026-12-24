@@ -14,7 +14,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r desktop/requirements.txt pyinstaller
+          cache: "pip"
+      - run: pip install -r desktop/requirements-build.txt pyinstaller
       - working-directory: desktop
         run: pyinstaller --noconfirm --onefile --windowed --icon=tidyboxhub_icon.ico --name TidyBoxHub filecraft_desktop.py
       - uses: actions/upload-artifact@v4
@@ -31,7 +32,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r desktop/requirements.txt pyinstaller
+          cache: "pip"
+      - run: pip install -r desktop/requirements-build.txt pyinstaller
       - working-directory: desktop
         run: |
           pyinstaller --noconfirm --windowed --target-arch x86_64 --osx-bundle-identifier com.tidyboxhub.desktop --name TidyBoxHub filecraft_desktop.py

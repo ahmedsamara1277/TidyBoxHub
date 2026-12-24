@@ -1,4 +1,4 @@
-name: Build Installers
+name: TidyBoxHub Installers
 
 on:
   workflow_dispatch:

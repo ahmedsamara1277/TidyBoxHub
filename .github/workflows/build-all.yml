@@ -34,7 +34,7 @@ jobs:
             desktop/dist/TidyBoxHub.exe.sha256
 
   build-macos:
-    runs-on: macos-14
+    runs-on: macos-15-intel
     env:
       MACOSX_DEPLOYMENT_TARGET: "12.0"
     steps:
@@ -44,26 +44,37 @@ jobs:
           python-version: "3.12"
           cache: "pip"
       - run: pip install -r desktop/requirements-build.txt
-      - name: Build macOS app
+      - name: Build macOS 12+ app (x86_64)
         working-directory: desktop
         run: |
+          set -euo pipefail
+          export MACOSX_DEPLOYMENT_TARGET=12.0
+
           pyinstaller --noconfirm --windowed \
-            --target-arch universal2 \
+            --target-arch x86_64 \
             --osx-bundle-identifier com.tidyboxhub.desktop \
             --icon=tidyboxhub_icon.png \
             --name TidyBoxHub \
             --add-data "tidyboxhub_icon.png:." \
             --add-data "tidyboxhub_icon.ico:." \
             filecraft_desktop.py
+
+          PLIST="dist/TidyBoxHub.app/Contents/Info.plist"
+          if [ -f "$PLIST" ]; then
+            /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion 12.0" "$PLIST" 2>/dev/null \
+              || /usr/libexec/PlistBuddy -c "Add :LSMinimumSystemVersion string 12.0" "$PLIST"
+          fi
+
           codesign --force --deep --sign - dist/TidyBoxHub.app || true
-          ditto -c -k --sequesterRsrc --keepParent dist/TidyBoxHub.app dist/TidyBoxHub-macOS.zip
-          shasum -a 256 dist/TidyBoxHub-macOS.zip > dist/TidyBoxHub-macOS.zip.sha256
+          ditto -c -k --sequesterRsrc --keepParent dist/TidyBoxHub.app dist/TidyBoxHub-macOS-12.zip
+          shasum -a 256 dist/TidyBoxHub-macOS-12.zip > dist/TidyBoxHub-macOS-12.zip.sha256
+          ls -lh dist/TidyBoxHub-macOS-12.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: TidyBoxHub-macOS-app
+          name: TidyBoxHub-macOS-12-app
           path: |
-            desktop/dist/TidyBoxHub-macOS.zip
-            desktop/dist/TidyBoxHub-macOS.zip.sha256
+            desktop/dist/TidyBoxHub-macOS-12.zip
+            desktop/dist/TidyBoxHub-macOS-12.zip.sha256
 
   publish-release:
     needs: [build-windows, build-macos]

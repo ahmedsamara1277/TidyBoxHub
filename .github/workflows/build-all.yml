@@ -66,6 +66,24 @@ jobs:
         run: |
           flutter create --platforms=android --org com.tidyboxhub --project-name tidyboxhub_mobile .
           flutter pub get
+          python3 - <<'PY'
+from pathlib import Path
+m = Path('android/app/src/main/AndroidManifest.xml')
+if m.exists():
+    t = m.read_text(encoding='utf-8')
+    add = [
+        '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>',
+        '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>',
+        '<uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>',
+        '<uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>',
+        '<uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>',
+    ]
+    for line in add:
+        k = line.split('"')[1]
+        if k not in t:
+            t = t.replace('<application', line + '\n    <application', 1)
+    m.write_text(t, encoding='utf-8')
+PY
           dart analyze
           flutter doctor -v
           flutter build apk --release --no-pub

@@ -15,26 +15,26 @@ class TidyBoxHubApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const seed = Color(0xFF38BDF8);
+    const primary = Color(0xFF0F4C81);
     return MaterialApp(
       title: 'TidyBoxHub Suite',
       debugShowCheckedModeBanner: false,
-      themeMode: ThemeMode.dark,
-      darkTheme: ThemeData(
+      themeMode: ThemeMode.light,
+      theme: ThemeData(
         useMaterial3: true,
-        brightness: Brightness.dark,
+        brightness: Brightness.light,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: seed,
-          brightness: Brightness.dark,
-          surface: const Color(0xFF0B1120),
+          seedColor: primary,
+          brightness: Brightness.light,
+          surface: Colors.white,
         ),
-        scaffoldBackgroundColor: const Color(0xFF070C17),
+        scaffoldBackgroundColor: const Color(0xFFF3F6FA),
         cardTheme: CardTheme(
-          color: const Color(0xFF111827),
+          color: Colors.white,
           elevation: 0,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(color: Color(0xFF1F2937)),
+            borderRadius: BorderRadius.circular(14),
+            side: const BorderSide(color: Color(0xFFD6E0EB)),
           ),
         ),
       ),
@@ -53,6 +53,7 @@ class TidySuiteScreen extends StatefulWidget {
 class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProviderStateMixin {
   late final TabController _tabs = TabController(length: 4, vsync: this);
   final List<TidyRule> _rules = TidyEngine.defaultRules();
+  final TextEditingController _pathCtrl = TextEditingController();
   final TextEditingController _excludeCtrl = TextEditingController();
   final TextEditingController _searchCtrl = TextEditingController();
 
@@ -61,7 +62,7 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
   int _minSizeKb = 0;
   String _selectedCategory = 'ALL';
   bool _busy = false;
-  String _status = 'جاهز — اختر مجلداً للفحص الكامل';
+  String _status = 'اختر مجلداً أو أدخل مساراً مباشراً لبدء الفحص';
 
   ScanReport? _report;
   List<MoveActionItem> _plan = [];
@@ -70,12 +71,24 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
   @override
   void initState() {
     super.initState();
+    _initDefaultPath();
     _refreshUndoJournal();
+  }
+
+  Future<void> _initDefaultPath() async {
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      if (!mounted) return;
+      if (_pathCtrl.text.trim().isEmpty) {
+        _pathCtrl.text = dir.path;
+      }
+    } catch (_) {}
   }
 
   @override
   void dispose() {
     _tabs.dispose();
+    _pathCtrl.dispose();
     _excludeCtrl.dispose();
     _searchCtrl.dispose();
     super.dispose();
@@ -99,45 +112,71 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
     return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
   }
 
-  Future<void> _scanAndPreview() async {
-    final dir = await FilePicker.platform.getDirectoryPath(dialogTitle: 'Select Folder');
-    if (dir == null) return;
+  Future<void> _pickFolder() async {
+    try {
+      final dir = await FilePicker.platform.getDirectoryPath(dialogTitle: 'اختر مجلد الفحص');
+      if (dir == null || dir.trim().isEmpty) {
+        setState(() => _status = 'لم يتم اختيار مجلد (يمكنك لصق مسار مباشر ثم الضغط على فحص)');
+        return;
+      }
+      setState(() {
+        _pathCtrl.text = dir;
+        _status = 'تم تحديد المجلد: $dir';
+      });
+      await _scanPath(dir);
+    } catch (e) {
+      setState(() => _status = 'تعذر فتح منتقي المجلدات: $e — استخدم المسار المباشر');
+    }
+  }
+
+  Future<void> _scanPath(String rawPath) async {
+    final dirPath = rawPath.trim();
+    if (dirPath.isEmpty) {
+      setState(() => _status = 'الرجاء اختيار مجلد أو إدخال مسار صالح');
+      return;
+    }
+
+    final targetDir = Directory(dirPath);
+    if (!await targetDir.exists()) {
+      setState(() => _status = 'المجلد غير موجود أو غير متاح للوصول المباشر: $dirPath');
+      return;
+    }
 
     setState(() {
       _busy = true;
       _selectedCategory = 'ALL';
-      _status = 'جاري فحص الملفات وحساب البصمات...';
+      _status = 'جاري فحص الملفات...';
     });
 
     final excludes = _excludeCtrl.text.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
 
     try {
       final report = await TidyEngine.scanDirectory(
-        dir,
+        dirPath,
         rules: _rules,
         mode: _mode,
         minSizeBytes: _minSizeKb * 1024,
         excludePatterns: excludes,
         onProgress: (count, name) {
           if (!mounted) return;
-          setState(() => _status = 'فحص $count ملف • $name');
+          setState(() => _status = 'تم فحص $count ملف • $name');
         },
       );
       final plan = TidyEngine.buildDryRunPlan(
         report,
-        p.join(dir, 'TidyBoxHub_Organized'),
+        p.join(dirPath, 'TidyBoxHub_Organized'),
         quarantineDuplicates: _quarantineDuplicates,
       );
       setState(() {
         _report = report;
         _plan = plan;
         _busy = false;
-        _status = 'اكتمل الفحص • ${report.totalFiles} ملف • ${report.duplicateCount} مكرر';
+        _status = 'اكتمل الفحص: ${report.totalFiles} ملف • ${report.duplicateCount} مكرر';
       });
     } catch (e) {
       setState(() {
         _busy = false;
-        _status = 'تعذر الفحص: $e';
+        _status = 'خطأ أثناء قراءة المجلد: $e';
       });
     }
   }
@@ -148,7 +187,7 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('تأكيد تنفيذ خطة التنظيم'),
-        content: Text('سيتم نقل ${_plan.length} عنصر مع حفظ سجل Undo كامل للتراجع.'),
+        content: Text('سيتم نقل ${_plan.length} عنصر مع حفظ سجل Undo للتراجع.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('تنفيذ')),
@@ -159,7 +198,7 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
 
     setState(() {
       _busy = true;
-      _status = 'جاري التنفيذ وتسجيل Undo...';
+      _status = 'جاري التنفيذ...';
     });
     final batch = await TidyEngine.executePlan(_plan, undoJournalFile: await _journalFile());
     await _refreshUndoJournal();
@@ -173,7 +212,7 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
   Future<void> _undo(UndoBatch batch) async {
     setState(() {
       _busy = true;
-      _status = 'جاري استعادة الدفعة ${batch.batchId}...';
+      _status = 'جاري التراجع عن الدفعة ${batch.batchId}...';
     });
     final restored = await TidyEngine.undoBatch(batch, await _journalFile());
     await _refreshUndoJournal();
@@ -199,21 +238,21 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
   IconData _categoryIcon(String cat) {
     switch (cat) {
       case 'Documents':
-        return Icons.description_rounded;
+        return Icons.description_outlined;
       case 'Images':
-        return Icons.image_rounded;
+        return Icons.image_outlined;
       case 'Archives':
-        return Icons.folder_zip_rounded;
+        return Icons.folder_zip_outlined;
       case 'Media':
-        return Icons.movie_creation_rounded;
+        return Icons.movie_outlined;
       case 'Code':
-        return Icons.code_rounded;
+        return Icons.code;
       case 'Invoices':
-        return Icons.receipt_long_rounded;
+        return Icons.receipt_long_outlined;
       case 'Quarantine':
-        return Icons.shield_rounded;
+        return Icons.shield_outlined;
       default:
-        return Icons.insert_drive_file_rounded;
+        return Icons.insert_drive_file_outlined;
     }
   }
 
@@ -228,297 +267,286 @@ class _TidySuiteScreenState extends State<TidySuiteScreen> with SingleTickerProv
     }).toList();
     final dups = allEntries.where((e) => e.isDuplicate).toList();
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: const Color(0xFF38BDF8).withAlpha(41),
-                borderRadius: BorderRadius.circular(10),
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('TidyBoxHub Suite', style: TextStyle(fontWeight: FontWeight.w700)),
+          actions: [
+            IconButton(
+              tooltip: 'تصدير التقارير',
+              onPressed: _report == null || _busy ? null : _exportReports,
+              icon: const Icon(Icons.download_outlined),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: FilledButton(
+                onPressed: _plan.isEmpty || _busy ? null : _executePlanWithUndo,
+                child: Text('تنفيذ (${_plan.length})'),
               ),
-              child: const Icon(Icons.auto_awesome_mosaic_rounded, color: Color(0xFF38BDF8), size: 20),
-            ),
-            const SizedBox(width: 10),
-            const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('TidyBoxHub Full Parity', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                Text('SHA-256 • dHash • Dry-Run • Undo', style: TextStyle(fontSize: 11, color: Colors.white60)),
-              ],
             ),
           ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'تصدير JSON / CSV / HTML',
-            onPressed: _report == null || _busy ? null : _exportReports,
-            icon: const Icon(Icons.download_rounded),
+          bottom: TabBar(
+            controller: _tabs,
+            tabs: [
+              Tab(text: 'الملفات (${filtered.length})'),
+              Tab(text: 'المكررات (${dups.length})'),
+              Tab(text: 'Dry-Run (${_plan.length})'),
+              Tab(text: 'Undo (${_undoBatches.length})'),
+            ],
           ),
-          FilledButton.icon(
-            onPressed: _plan.isEmpty || _busy ? null : _executePlanWithUndo,
-            icon: const Icon(Icons.play_arrow_rounded, size: 18),
-            label: Text('تنفيذ (${_plan.length})'),
-          ),
-          const SizedBox(width: 8),
-        ],
-        bottom: TabBar(
-          controller: _tabs,
-          isScrollable: true,
-          tabs: [
-            Tab(text: 'الملفات (${filtered.length})'),
-            Tab(text: 'المكررات (${dups.length})'),
-            Tab(text: 'Dry-Run (${_plan.length})'),
-            Tab(text: 'Undo (${_undoBatches.length})'),
-          ],
         ),
-      ),
-      body: Column(
-        children: [
-          if (_busy) const LinearProgressIndicator(minHeight: 3),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
+        body: Column(
+          children: [
+            if (_busy) const LinearProgressIndicator(minHeight: 3),
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _pathCtrl,
+                              decoration: const InputDecoration(
+                                isDense: true,
+                                labelText: 'مسار المجلد',
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          OutlinedButton.icon(
+                            onPressed: _busy ? null : _pickFolder,
+                            icon: const Icon(Icons.folder_open),
+                            label: const Text('اختيار'),
+                          ),
+                          const SizedBox(width: 6),
+                          FilledButton(
+                            onPressed: _busy ? null : () => _scanPath(_pathCtrl.text),
+                            child: const Text('فحص'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _searchCtrl,
+                              onChanged: (_) => setState(() {}),
+                              decoration: const InputDecoration(
+                                isDense: true,
+                                prefixIcon: Icon(Icons.search),
+                                hintText: 'بحث بالاسم أو SHA-256',
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: _excludeCtrl,
+                              decoration: const InputDecoration(
+                                isDense: true,
+                                prefixIcon: Icon(Icons.block),
+                                hintText: 'استثناءات (tmp, cache)',
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          DropdownButton<DedupMode>(
+                            value: _mode,
+                            items: const [
+                              DropdownMenuItem(value: DedupMode.exactContent, child: Text('مطابقة SHA-256')),
+                              DropdownMenuItem(value: DedupMode.similarImages, child: Text('تشابه صور dHash')),
+                            ],
+                            onChanged: _busy ? null : (v) => setState(() => _mode = v ?? DedupMode.exactContent),
+                          ),
+                          DropdownButton<int>(
+                            value: _minSizeKb,
+                            items: const [
+                              DropdownMenuItem(value: 0, child: Text('كل الأحجام')),
+                              DropdownMenuItem(value: 100, child: Text('≥ 100 KB')),
+                              DropdownMenuItem(value: 1024, child: Text('≥ 1 MB')),
+                              DropdownMenuItem(value: 10240, child: Text('≥ 10 MB')),
+                            ],
+                            onChanged: _busy ? null : (v) => setState(() => _minSizeKb = v ?? 0),
+                          ),
+                          FilterChip(
+                            label: const Text('عزل المكررات'),
+                            selected: _quarantineDuplicates,
+                            onSelected: _busy ? null : (v) => setState(() => _quarantineDuplicates = v),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Text(_status, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (_report != null)
+              SizedBox(
+                height: 76,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: FilledButton.icon(
-                            onPressed: _busy ? null : _scanAndPreview,
-                            icon: const Icon(Icons.folder_open_rounded),
-                            label: const Text('فحص مجلد + معاينة'),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        SegmentedButton<DedupMode>(
-                          segments: const [
-                            ButtonSegment(value: DedupMode.exactContent, label: Text('SHA-256')),
-                            ButtonSegment(value: DedupMode.similarImages, label: Text('dHash')),
-                          ],
-                          selected: {_mode},
-                          onSelectionChanged: _busy ? null : (s) => setState(() => _mode = s.first),
-                        ),
-                      ],
+                    _StatTile(label: 'الملفات', value: '${_report!.totalFiles}'),
+                    _StatTile(label: 'الحجم', value: _fmtBytes(_report!.totalBytes)),
+                    _StatTile(label: 'المكررات', value: '${_report!.duplicateCount}'),
+                    _StatTile(label: 'توفير متوقع', value: _fmtBytes(_report!.reclaimedBytes)),
+                  ],
+                ),
+              ),
+            if (_report != null && _report!.categoryCounts.isNotEmpty)
+              SizedBox(
+                height: 46,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: ChoiceChip(
+                        label: const Text('الكل'),
+                        selected: _selectedCategory == 'ALL',
+                        onSelected: (_) => setState(() => _selectedCategory = 'ALL'),
+                      ),
                     ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _searchCtrl,
-                            onChanged: (_) => setState(() {}),
-                            decoration: const InputDecoration(
-                              isDense: true,
-                              prefixIcon: Icon(Icons.search_rounded, size: 18),
-                              hintText: 'بحث بالاسم أو SHA-256...',
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
+                    ..._report!.categoryCounts.entries.map(
+                      (e) => Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: ChoiceChip(
+                          label: Text('${e.key} (${e.value})'),
+                          selected: _selectedCategory == e.key,
+                          onSelected: (_) => setState(() => _selectedCategory = e.key),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: _excludeCtrl,
-                            decoration: const InputDecoration(
-                              isDense: true,
-                              prefixIcon: Icon(Icons.block_rounded, size: 18),
-                              hintText: 'استثناءات (tmp, cache)',
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        FilterChip(
-                          label: const Text('عزل المكررات'),
-                          selected: _quarantineDuplicates,
-                          onSelected: _busy ? null : (v) => setState(() => _quarantineDuplicates = v),
-                        ),
-                        const SizedBox(width: 8),
-                        DropdownButton<int>(
-                          value: _minSizeKb,
-                          items: const [
-                            DropdownMenuItem(value: 0, child: Text('كل الأحجام')),
-                            DropdownMenuItem(value: 100, child: Text('≥ 100 KB')),
-                            DropdownMenuItem(value: 1024, child: Text('≥ 1 MB')),
-                            DropdownMenuItem(value: 10240, child: Text('≥ 10 MB')),
-                          ],
-                          onChanged: _busy ? null : (v) => setState(() => _minSizeKb = v ?? 0),
-                        ),
-                        const Spacer(),
-                        Flexible(
-                          child: Text(
-                            _status,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 12, color: Colors.white70),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ],
                 ),
               ),
-            ),
-          ),
-          if (_report != null)
-            SizedBox(
-              height: 82,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+            Expanded(
+              child: TabBarView(
+                controller: _tabs,
                 children: [
-                  _StatCard(title: 'إجمالي الملفات', value: '${_report!.totalFiles}', accent: const Color(0xFF38BDF8)),
-                  _StatCard(title: 'الحجم الكلي', value: _fmtBytes(_report!.totalBytes), accent: const Color(0xFF818CF8)),
-                  _StatCard(title: 'المكررات', value: '${_report!.duplicateCount}', accent: const Color(0xFFF59E0B)),
-                  _StatCard(title: 'توفير متوقع', value: _fmtBytes(_report!.reclaimedBytes), accent: const Color(0xFF34D399)),
-                ],
-              ),
-            ),
-          if (_report != null && _report!.categoryCounts.isNotEmpty)
-            SizedBox(
-              height: 44,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      label: const Text('الكل'),
-                      selected: _selectedCategory == 'ALL',
-                      onSelected: (_) => setState(() => _selectedCategory = 'ALL'),
-                    ),
-                  ),
-                  ..._report!.categoryCounts.entries.map(
-                    (e) => Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: ChoiceChip(
-                        label: Text('${e.key} (${e.value})'),
-                        selected: _selectedCategory == e.key,
-                        onSelected: (_) => setState(() => _selectedCategory = e.key),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          Expanded(
-            child: TabBarView(
-              controller: _tabs,
-              children: [
-                ListView.builder(
-                  padding: const EdgeInsets.all(12),
-                  itemCount: filtered.length,
-                  itemBuilder: (_, i) {
-                    final e = filtered[i];
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      child: ListTile(
-                        leading: Icon(_categoryIcon(e.category), color: const Color(0xFF38BDF8)),
-                        title: Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                        subtitle: Text('${e.category} • ${_fmtBytes(e.sizeBytes)} • ${e.fullHash.substring(0, 12)}'),
-                        trailing: e.isDuplicate
-                            ? const Chip(
-                                label: Text('مكرر'),
-                                visualDensity: VisualDensity.compact,
-                              )
-                            : null,
-                      ),
-                    );
-                  },
-                ),
-                ListView.builder(
-                  padding: const EdgeInsets.all(12),
-                  itemCount: dups.length,
-                  itemBuilder: (_, i) {
-                    final e = dups[i];
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      child: ListTile(
-                        leading: const Icon(Icons.copy_rounded, color: Color(0xFFF59E0B)),
-                        title: Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                        subtitle: Text('${e.similarityReason ?? "Duplicate"} → ${e.duplicateOf ?? ""}'),
-                      ),
-                    );
-                  },
-                ),
-                ListView.builder(
-                  padding: const EdgeInsets.all(12),
-                  itemCount: _plan.length,
-                  itemBuilder: (_, i) {
-                    final item = _plan[i];
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      child: ListTile(
-                        leading: Icon(_categoryIcon(item.category), color: const Color(0xFF34D399)),
-                        title: Text('[${item.category}] ${p.basename(item.from)}'),
-                        subtitle: Text('${item.from}\n→ ${item.to}'),
-                        isThreeLine: true,
-                      ),
-                    );
-                  },
-                ),
-                ListView.builder(
-                  padding: const EdgeInsets.all(12),
-                  itemCount: _undoBatches.length,
-                  itemBuilder: (_, i) {
-                    final b = _undoBatches[i];
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      child: ListTile(
-                        leading: const Icon(Icons.history_rounded, color: Color(0xFF818CF8)),
-                        title: Text('دفعة #${b.batchId} (${b.moves.length} ملف)'),
-                        subtitle: Text(b.createdAtIso),
-                        trailing: FilledButton.tonal(
-                          onPressed: _busy ? null : () => _undo(b),
-                          child: const Text('تراجع'),
+                  ListView.builder(
+                    padding: const EdgeInsets.all(12),
+                    itemCount: filtered.length,
+                    itemBuilder: (_, i) {
+                      final e = filtered[i];
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: ListTile(
+                          leading: Icon(_categoryIcon(e.category)),
+                          title: Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          subtitle: Text('${e.category} • ${_fmtBytes(e.sizeBytes)} • ${e.fullHash.substring(0, 12)}'),
+                          trailing: e.isDuplicate ? const Chip(label: Text('مكرر')) : null,
                         ),
-                      ),
-                    );
-                  },
-                ),
-              ],
+                      );
+                    },
+                  ),
+                  ListView.builder(
+                    padding: const EdgeInsets.all(12),
+                    itemCount: dups.length,
+                    itemBuilder: (_, i) {
+                      final e = dups[i];
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: ListTile(
+                          leading: const Icon(Icons.copy_all_outlined),
+                          title: Text(e.name),
+                          subtitle: Text('${e.similarityReason ?? "Duplicate"} → ${e.duplicateOf ?? ""}'),
+                        ),
+                      );
+                    },
+                  ),
+                  ListView.builder(
+                    padding: const EdgeInsets.all(12),
+                    itemCount: _plan.length,
+                    itemBuilder: (_, i) {
+                      final item = _plan[i];
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: ListTile(
+                          leading: Icon(_categoryIcon(item.category)),
+                          title: Text('[${item.category}] ${p.basename(item.from)}'),
+                          subtitle: Text('${item.from}\n→ ${item.to}'),
+                          isThreeLine: true,
+                        ),
+                      );
+                    },
+                  ),
+                  ListView.builder(
+                    padding: const EdgeInsets.all(12),
+                    itemCount: _undoBatches.length,
+                    itemBuilder: (_, i) {
+                      final b = _undoBatches[i];
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: ListTile(
+                          leading: const Icon(Icons.history),
+                          title: Text('دفعة #${b.batchId} (${b.moves.length} ملف)'),
+                          subtitle: Text(b.createdAtIso),
+                          trailing: FilledButton.tonal(
+                            onPressed: _busy ? null : () => _undo(b),
+                            child: const Text('تراجع'),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
-class _StatCard extends StatelessWidget {
-  final String title;
+class _StatTile extends StatelessWidget {
+  final String label;
   final String value;
-  final Color accent;
 
-  const _StatCard({required this.title, required this.value, required this.accent});
+  const _StatTile({required this.label, required this.value});
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 148,
-      margin: const EdgeInsets.only(right: 8),
-      padding: const EdgeInsets.all(12),
+      width: 136,
+      margin: const EdgeInsets.only(left: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: const Color(0xFF111827),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: accent.withAlpha(89)),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFD6E0EB)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text(title, style: const TextStyle(fontSize: 11, color: Colors.white60)),
-          const SizedBox(height: 4),
-          Text(value, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: accent)),
+          Text(label, style: const TextStyle(fontSize: 12, color: Color(0xFF526071))),
+          const SizedBox(height: 2),
+          Text(value, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Color(0xFF0F4C81))),
         ],
       ),
     );

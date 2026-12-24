@@ -66,6 +66,7 @@ jobs:
         run: |
           flutter create --platforms=android --org com.tidyboxhub --project-name tidyboxhub_mobile .
           flutter pub get
+          dart analyze
           flutter doctor -v
           flutter build apk --release --no-pub
       - name: Hash APK

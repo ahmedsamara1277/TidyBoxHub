@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
@@ -247,7 +246,6 @@ class TidyEngine {
     if (!imageExts.contains(ext)) return null;
     final bytes = await file.readAsBytes();
     if (bytes.isEmpty) return null;
-    // Lightweight deterministic 64-bit structural fingerprint from sampled bytes
     const int bits = 64;
     final samples = List<int>.filled(bits + 1, 0);
     for (int i = 0; i <= bits; i++) {
@@ -502,8 +500,8 @@ class TidyEngine {
         .map((e) =>
             '<tr><td>${e.name}</td><td>${e.category}</td><td>${e.sizeBytes}</td><td>${e.isDuplicate ? "YES" : "NO"}</td><td><code>${e.fullHash.substring(0, 12)}</code></td></tr>')
         .join('\n');
-    return '''<!doctype html><html><head><meta charset="utf-8"><title>TidyBoxHub Report</title></head>
-<body><h2>TidyBoxHub Report</h2><p>Total: ${report.totalFiles} | Duplicates: ${report.duplicateCount}</p>
-<table border="1" cellspacing="0" cellpadding="6"><tr><th>Name</th><th>Category</th><th>Bytes</th><th>Dup</th><th>SHA-256</th></tr>$rows</table></body></html>''';
+    return '<!doctype html><html><head><meta charset="utf-8"><title>TidyBoxHub Report</title></head>'
+        '<body><h2>TidyBoxHub Report</h2><p>Total: ${report.totalFiles} | Duplicates: ${report.duplicateCount}</p>'
+        '<table border="1" cellspacing="0" cellpadding="6"><tr><th>Name</th><th>Category</th><th>Bytes</th><th>Dup</th><th>SHA-256</th></tr>$rows</table></body></html>';
   }
 }

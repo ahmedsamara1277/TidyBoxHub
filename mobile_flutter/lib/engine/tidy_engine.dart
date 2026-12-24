@@ -97,7 +97,7 @@ class MoveActionItem {
 class UndoBatch {
   final String batchId;
   final String createdAtIso;
-  final List> moves;
+  final List<Map<String, String>> moves;
 
   UndoBatch({
     required this.batchId,
@@ -285,10 +285,9 @@ class TidyEngine {
   }) async {
     final activeRules = rules ?? defaultRules();
     final root = Directory(rootPath);
-    final entries = <FileEntry>[];
+    final entries = List<FileEntry>.empty(growable: true);
     final categoryCounts = <String, int>{};
 
-    final seenPartial = <String, List<File>>{};
     final seenFullHash = <String, String>{};
     final seenDHashes = <String, String>{};
 
@@ -319,7 +318,6 @@ class TidyEngine {
       String? reason;
 
       if (mode == DedupMode.exactContent) {
-        seenPartial.putIfAbsent(pHash, () => []).add(entity);
         final existing = seenFullHash[fHash];
         if (existing != null) {
           isDup = true;
@@ -390,7 +388,7 @@ class TidyEngine {
     bool skipDuplicates = true,
     bool quarantineDuplicates = false,
   }) {
-    final plan = <MoveActionItem>[];
+    final plan = List<MoveActionItem>.empty(growable: true);
     for (final e in report.entries) {
       if (e.isDuplicate) {
         if (quarantineDuplicates) {
@@ -422,7 +420,7 @@ class TidyEngine {
     List<MoveActionItem> plan, {
     required File undoJournalFile,
   }) async {
-    final moves = >[];
+    final moves = List<Map<String, String>>.empty(growable: true);
     for (final item in plan) {
       final src = File(item.from);
       if (!await src.exists()) continue;
@@ -456,7 +454,7 @@ class TidyEngine {
     if (!await journalFile.exists()) return [];
     try {
       final raw = jsonDecode(await journalFile.readAsString()) as List;
-      return raw.map((e) => UndoBatch.fromJson(e as Map<String, dynamic>)).toList();
+      return raw.map((e) => UndoBatch.fromJson(e as Map)).toList();
     } catch (_) {
       return [];
     }

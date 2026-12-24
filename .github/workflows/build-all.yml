@@ -1,0 +1,86 @@
+name: TidyBoxHub Installers
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - run: pip install -r desktop/requirements-build.txt
+      - name: Build Windows executable
+        working-directory: desktop
+        run: >
+          pyinstaller --noconfirm --onefile --windowed
+          --icon=tidyboxhub_icon.ico
+          --name TidyBoxHub
+          --add-data "tidyboxhub_icon.png;."
+          --add-data "tidyboxhub_icon.ico;."
+          filecraft_desktop.py
+      - run: powershell -Command "Get-FileHash desktop/dist/TidyBoxHub.exe -Algorithm SHA256 | Select-Object -ExpandProperty Hash | Out-File -Encoding ascii desktop/dist/TidyBoxHub.exe.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TidyBoxHub-Windows-exe
+          path: |
+            desktop/dist/TidyBoxHub.exe
+            desktop/dist/TidyBoxHub.exe.sha256
+
+  build-macos:
+    runs-on: macos-14
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - run: pip install -r desktop/requirements-build.txt
+      - name: Build macOS app
+        working-directory: desktop
+        run: |
+          pyinstaller --noconfirm --windowed \
+            --target-arch universal2 \
+            --osx-bundle-identifier com.tidyboxhub.desktop \
+            --icon=tidyboxhub_icon.png \
+            --name TidyBoxHub \
+            --add-data "tidyboxhub_icon.png:." \
+            --add-data "tidyboxhub_icon.ico:." \
+            filecraft_desktop.py
+          codesign --force --deep --sign - dist/TidyBoxHub.app || true
+          ditto -c -k --sequesterRsrc --keepParent dist/TidyBoxHub.app dist/TidyBoxHub-macOS.zip
+          shasum -a 256 dist/TidyBoxHub-macOS.zip > dist/TidyBoxHub-macOS.zip.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TidyBoxHub-macOS-app
+          path: |
+            desktop/dist/TidyBoxHub-macOS.zip
+            desktop/dist/TidyBoxHub-macOS.zip.sha256
+
+  publish-release:
+    needs: [build-windows, build-macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release_assets
+      - name: Collect release files
+        run: |
+          mkdir -p dist_release
+          find release_assets -type f \( -name "*.exe" -o -name "*.zip" -o -name "*.sha256" \) -exec cp {} dist_release/ \;
+          ls -la dist_release
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist_release/*
+          generate_release_notes: true

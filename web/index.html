@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="TidyBoxHub — تنظيم الملفات بخصوصية محلية 100%" />
+  <title>TidyBoxHub — النسخة الموحدة</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --card: #111827;
+      --border: #1f2937;
+      --text: #e5e7eb;
+      --muted: #9ca3af;
+      --accent: #38bdf8;
+      --ok: #34d399;
+      --warn: #fbbf24;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+      max-width: 820px;
+      margin: 48px auto;
+      padding: 0 20px 48px;
+      line-height: 1.75;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 28px;
+      margin-bottom: 16px;
+    }
+    h1 { margin-top: 0; font-size: 1.75rem; }
+    h2 { font-size: 1.1rem; margin: 0 0 8px; color: var(--accent); }
+    code, .ltr { direction: ltr; unicode-bidi: isolate; display: inline-block; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    ul { padding-inline-start: 1.2rem; }
+    .badge {
+      display: inline-block;
+      font-size: 0.75rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      margin-inline-start: 6px;
+      vertical-align: middle;
+    }
+    .ok { color: var(--ok); border-color: #065f46; background: #064e3b33; }
+    .warn { color: var(--warn); border-color: #92400e; background: #78350f33; }
+    .muted { color: var(--muted); font-size: 0.95rem; }
+    .grid { display: grid; gap: 12px; }
+    @media (min-width: 640px) {
+      .grid { grid-template-columns: 1fr 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>TidyBoxHub</h1>
+    <p>هندسة ذكية لتنظيم الملفات بخصوصية محلية 100% — المستودع الموحد (<code class="ltr">v1.0.0-unified</code>).</p>
+    <p class="muted">لا رفع سحابي للمحتوى. المعالجة تتم على جهازك.</p>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Windows &amp; macOS <span class="badge ok">جاهز</span></h2>
+      <p class="muted">تطبيق سطح المكتب عبر PyInstaller. البناء التلقائي من GitHub Actions.</p>
+      <p><a href="https://github.com/ahmedsamara1277/TidyBoxHub/actions">فتح GitHub Actions</a></p>
+    </div>
+    <div class="card">
+      <h2>Web <span class="badge ok">واجهة</span></h2>
+      <p class="muted">صفحة المشروع جاهزة للنشر عبر GitHub Pages أو Netlify.</p>
+    </div>
+    <div class="card">
+      <h2>Flutter Mobile <span class="badge warn">جزئي</span></h2>
+      <p class="muted">كود Dart موجود في <code class="ltr">mobile_flutter/</code>. يلزم توليد منصات Android/iOS بـ <code class="ltr">flutter create .</code>.</p>
+    </div>
+    <div class="card">
+      <h2>Android (Gradle) <span class="badge warn">غير مضمّن</span></h2>
+      <p class="muted">مشروع Kotlin/Compose الكامل مذكور في الـ snapshot لكنه غير موجود في هذا المستودع المختصر.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>الميزات الأساسية (سطح المكتب)</h2>
+    <ul>
+      <li>كشف وحذف التكرارات (BLAKE2b) والصور المتشابهة (dHash)</li>
+      <li>فرز ذكي حسب قواعد مخصصة مع سجل تراجع (Undo)</li>
+      <li>دمج PDF واستخراج النص (PyMuPDF)</li>
+      <li>تنظيف المجلدات الفارغة وتسطيح الهيكل</li>
+      <li>وضع معاينة آمن (Dry-Run) قبل أي حذف/نقل</li>
+    </ul>
+  </div>
+</body>
+</html>

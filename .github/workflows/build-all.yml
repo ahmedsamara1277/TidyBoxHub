@@ -18,10 +18,13 @@ jobs:
       - run: pip install -r desktop/requirements-build.txt pyinstaller
       - working-directory: desktop
         run: pyinstaller --noconfirm --onefile --windowed --icon=tidyboxhub_icon.ico --name TidyBoxHub filecraft_desktop.py
+      - run: powershell -Command "Get-FileHash desktop/dist/TidyBoxHub.exe -Algorithm SHA256 | Select-Object -ExpandProperty Hash | Out-File -Encoding ascii desktop/dist/TidyBoxHub.exe.sha256"
       - uses: actions/upload-artifact@v4
         with:
           name: TidyBoxHub-Windows-exe
-          path: desktop/dist/TidyBoxHub.exe
+          path: |
+            desktop/dist/TidyBoxHub.exe
+            desktop/dist/TidyBoxHub.exe.sha256
 
   build-macos:
     runs-on: macos-15-intel
@@ -37,8 +40,32 @@ jobs:
       - working-directory: desktop
         run: |
           pyinstaller --noconfirm --windowed --target-arch x86_64 --osx-bundle-identifier com.tidyboxhub.desktop --name TidyBoxHub filecraft_desktop.py
+          codesign --force --deep --sign - dist/TidyBoxHub.app
           ditto -c -k --sequesterRsrc --keepParent dist/TidyBoxHub.app dist/TidyBoxHub-macOS-12.zip
+          shasum -a 256 dist/TidyBoxHub-macOS-12.zip > dist/TidyBoxHub-macOS-12.zip.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: TidyBoxHub-macOS-12-app
-          path: desktop/dist/TidyBoxHub-macOS-12.zip
+          path: |
+            desktop/dist/TidyBoxHub-macOS-12.zip
+            desktop/dist/TidyBoxHub-macOS-12.zip.sha256
+
+  publish-release:
+    needs: [build-windows, build-macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release_assets
+      - name: Collect release files
+        run: |
+          mkdir -p dist_release
+          find release_assets -type f \( -name "*.exe" -o -name "*.zip" -o -name "*.sha256" \) -exec cp {} dist_release/ \;
+          ls -la dist_release
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist_release/*
+          generate_release_notes: true

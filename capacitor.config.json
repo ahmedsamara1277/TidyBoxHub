@@ -1,0 +1,8 @@
+{
+  "appId": "com.tidyboxhub.app",
+  "appName": "TidyBoxHub",
+  "webDir": "web",
+  "server": {
+    "androidScheme": "https"
+  }
+}

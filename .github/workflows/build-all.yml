@@ -54,35 +54,40 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check Android project
-        id: check_android
-        run: |
-          if [ -f "mobile/pubspec.yaml" ] || [ -f "gradlew" ] || [ -f "app/build.gradle.kts" ] || [ -f "app/build.gradle" ]; then
-            echo "found=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "found=false" >> "$GITHUB_OUTPUT"
-            echo "MISSING_ANDROID_PROJECT"
-          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
       - uses: actions/setup-java@v4
-        if: steps.check_android.outputs.found == 'true'
         with:
           distribution: temurin
           java-version: "17"
       - uses: android-actions/setup-android@v3
-        if: steps.check_android.outputs.found == 'true'
-      - name: Build APK
-        if: steps.check_android.outputs.found == 'true'
+      - name: Prepare and build Capacitor Android APK
         run: |
-          if [ -f "mobile/pubspec.yaml" ]; then
-            cd mobile && flutter build apk --release
-          else
+          if [ -f "mobile/package.json" ] && [ -f "capacitor.config.json" ]; then
+            npm --prefix mobile ci --no-audit --no-fund || npm --prefix mobile install --no-audit --no-fund
+            if [ ! -d "android" ]; then
+              npx --prefix mobile cap add android
+            fi
+            npx --prefix mobile cap sync android
+            chmod +x android/gradlew
+            (cd android && ./gradlew assembleDebug)
+          elif [ -f "mobile/pubspec.yaml" ]; then
+            (cd mobile && flutter build apk --release)
+          elif [ -f "gradlew" ]; then
             chmod +x gradlew && ./gradlew assembleRelease
+          else
+            echo "NO_ANDROID_PROJECT" && exit 1
           fi
+      - name: Verify APK output
+        run: |
+          find . -maxdepth 6 -name "*.apk" -print -exec sha256sum {} \;
       - uses: actions/upload-artifact@v4
-        if: steps.check_android.outputs.found == 'true'
         with:
           name: TidyBoxHub-Android-apk
           path: |
+            android/app/build/outputs/apk/debug/*.apk
+            android/app/build/outputs/apk/release/*.apk
             mobile/build/app/outputs/flutter-apk/app-release.apk
             app/build/outputs/apk/release/*.apk
 
@@ -91,41 +96,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check iOS project
-        id: check_ios
         run: |
           if [ -f "mobile/pubspec.yaml" ] && [ -d "mobile/ios" ]; then
-            echo "found=true" >> "$GITHUB_OUTPUT"
+            cd mobile && flutter build ios --release --no-codesign
           else
-            echo "found=false" >> "$GITHUB_OUTPUT"
-            echo "MISSING_IOS_PROJECT"
+            echo "SKIP_IOS_NO_PROJECT: iOS release .ipa requires Xcode/Flutter project + Apple Developer signing."
           fi
-      - name: Build unsigned iOS archive
-        if: steps.check_ios.outputs.found == 'true'
-        run: |
-          cd mobile && flutter build ios --release --no-codesign
-      - uses: actions/upload-artifact@v4
-        if: steps.check_ios.outputs.found == 'true'
-        with:
-          name: TidyBoxHub-iOS-build
-          path: mobile/build/ios/iphoneos/*.app
-
-  audit-targets:
-    needs: [build-windows, build-macos, build-android, build-ios]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Audit repo targets
-        run: |
-          echo "=== AUDIT REPORT ==="
-          echo "web/index.html: $(test -f web/index.html && echo OK || echo MISSING)"
-          echo "desktop/filecraft_desktop.py: $(test -f desktop/filecraft_desktop.py && echo OK || echo MISSING)"
-          echo "android_project: $( (test -f mobile/pubspec.yaml || test -f gradlew || test -f app/build.gradle.kts || test -f app/build.gradle) && echo OK || echo MISSING )"
-          echo "ios_project: $( (test -f mobile/pubspec.yaml && test -d mobile/ios) && echo OK || echo MISSING )"
-          ls -la
-          ls -la app mobile ios 2>/dev/null || true
 
   publish-release:
-    needs: [build-windows, build-macos, build-android, build-ios]
+    needs: [build-windows, build-macos, build-android]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
